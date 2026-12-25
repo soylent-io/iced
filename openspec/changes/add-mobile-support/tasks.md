@@ -1,8 +1,10 @@
 # Tasks
 
 Build hosts: Android cross-builds go through `acola acola-builder-linux -- …`
-if the builder has the NDK, and otherwise run on the Mac. iOS builds,
-simulator and device runs are on the Mac.
+if the builder has the NDK, and otherwise run on the Mac. iOS checks and
+builds go through `acola acola-builder-macos -- …` (an Intel iMac, so
+simulator builds use `x86_64-apple-ios`). `xcodebuild` and simulator runs
+need Xcode installed there. Signing and device runs stay on the Mac.
 
 ## 1. Fork setup
 
@@ -15,7 +17,7 @@ simulator and device runs are on the Mac.
 - [ ] 2.1 Relax the x11/wayland `compile_error!` in `src/lib.rs` to exclude android and ios. Verify `cargo check -p iced --target aarch64-linux-android` gets past that error.
 - [ ] 2.2 Gate `arboard` (and its feature forwards) to desktop targets. Add a stub mobile clipboard returning `State::Unavailable`. Verify the Android check passes the clipboard module.
 - [ ] 2.3 Gate `vello_cpu`/softbuffer out of `iced_renderer` on android and ios, so `renderer` resolves to wgpu only. Verify `cargo tree --target aarch64-apple-ios -i softbuffer` is empty.
-- [ ] 2.4 Extend the `conversion.rs` and `window/settings` cfg arms for android and ios. Add `core/src/window/settings/mobile.rs` with `edge_to_edge`. Verify `cargo check -p iced` passes for `aarch64-linux-android`, `x86_64-linux-android`, `aarch64-apple-ios` and `aarch64-apple-ios-sim` with default features.
+- [ ] 2.4 Extend the `conversion.rs` and `window/settings` cfg arms for android and ios. Add `core/src/window/settings/mobile.rs` with `edge_to_edge`. Verify `cargo check -p iced` passes for `aarch64-linux-android`, `x86_64-linux-android`, `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `x86_64-apple-ios` with default features.
 - [ ] 2.5 Verify desktop is unchanged: `cargo test --workspace` and `cargo lint` pass on the Mac, and `Cargo.lock` gains no desktop-target packages.
 
 ## 3. Entry points and packaging

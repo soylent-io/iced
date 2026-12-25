@@ -371,7 +371,11 @@ Tooling choice:
     `xcodebuild` simulator build.
   - Desktop jobs are unchanged.
 - Local Android cross-builds run on `acola-builder-linux`, if it has (or is
-  given) the NDK. iOS builds, simulator and device runs are on the Mac.
+  given) the NDK.
+- iOS `cargo check` and `cargo build`, `xcodebuild` and headless simulator
+  runs go to `acola-builder-macos`. It is an Intel iMac with the iOS Rust
+  targets installed, and needs Xcode for the latter two. Its simulator needs
+  `x86_64-apple-ios`. Signing and device runs stay on the Mac.
 
 ## Risks / Trade-offs
 

@@ -74,7 +74,9 @@ New code goes in `winit/src/platform/{mod.rs,android/,ios/}`, behind
 ### D2. winit: stay on the pinned 0.30 API, with a small soylent-io fork
 
 Fork `iced-rs/winit` at rev `48116469` as `soylent-io/winit`, branch
-`iced-mobile`. Point iced's workspace dependency at it.
+`iced-mobile`, when the first patch is needed: UIScene in M1 (task 2.3), or
+the Android feature and lifecycle work in M2 (task 9.1). Then point iced's
+workspace dependency at it.
 
 - Patches are allowed only where no workaround exists outside winit:
   activity re-creation (D5), and UIScene if the iOS 27 SDK requires it.
@@ -177,7 +179,7 @@ Activity re-creation:
   `ConfigChanged` instead of re-creating the activity.
 - If the activity is still destroyed while the process lives (back press
   followed by relaunch), adopt Santuzius's `process-lifetime` approach as a
-  winit/android-activity patch in our fork. Task 4.6 decides this after
+  winit/android-activity patch in our fork. Task 11.2 decides this after
   measurement.
 
 Device loss and memory:
@@ -258,7 +260,7 @@ Sources:
   `safeAreaInsetsDidChange`/`Resized`, plus `UIKeyboardWillChangeFrame`
   notifications, as Slint does.
 - iOS winit 0.30 reports `inner_size` as the safe-area rect. iced must use
-  the full view bounds for the surface, and use insets for layout. Task 7.1
+  the full view bounds for the surface, and use insets for layout. Task 6.1
   verifies this.
 
 Default layout:
@@ -300,7 +302,7 @@ Focused field visibility:
   iOS), with GL as the explicit fallback when Vulkan adapter
   creation fails.
 - Device limits: add a third attempt using `adapter.limits()` without the
-  forced `max_non_sampler_bindings = 2048`. Task 4.2 first checks which
+  forced `max_non_sampler_bindings = 2048`. Task 3.2 first checks which
   pipeline needs 2048.
 
 ### D10. Clipboard, fonts, theme
@@ -317,7 +319,7 @@ Focused field visibility:
     are Roboto, Noto Serif and Droid Sans Mono.
   - iOS: enumerate font files with `CTFontManagerCopyAvailableFontURLs`,
     because the sandbox blocks directory scans, and load them by path. The
-    default family names are resolved by task 8.4.
+    default family names are resolved by task 7.2.
   - Both go through the existing per-OS overrides in `graphics/src/text.rs`.
 - Theme:
   - Android: `AndroidApp::config()` `uiModeNight` on resume and
@@ -351,7 +353,7 @@ iOS:
   `cargo build --target aarch64-apple-ios[-sim] --bin demo --features <example>`
   and copies the binary into the bundle, like Slint's
   `build_for_ios_with_cargo.bash`.
-- `Info.plist` gets a UIScene manifest if task 3.5 finds the SDK requires
+- `Info.plist` gets a UIScene manifest if task 2.3 finds the SDK requires
   it.
 
 Tooling choice:
@@ -418,6 +420,13 @@ Tooling choice:
 
 ## Migration Plan
 
+- Delivery is in two milestones (see tasks.md):
+  - **M1 iOS** (groups 1–8) lands the platform-neutral parts too: build
+    gates, the shell lifecycle, core input and inset APIs, and touch.
+  - **M2 Android** (groups 9–15) adds the Android entry point, Java helper
+    and services on top.
+  - M1 runs in parallel lanes on branches off `mobile`, which are merged
+    back into `mobile`.
 - Nothing migrates. Desktop and web builds keep their dependency and
   feature sets.
 - Rollback means dropping the `mobile` branch commits.
@@ -429,7 +438,7 @@ Tooling choice:
 - Does `acola-builder-linux` have an Android NDK, or can one be installed
   there? This only affects where local Android builds run, not the plan.
 - The exact iOS default font family names as fontdb sees them (for
-  example `.SF UI Text` vs `System Font`). Settled in task 8.4.
+  example `.SF UI Text` vs `System Font`). Settled in task 7.2.
 - Whether activity re-creation still happens with the D5 manifest in
-  practice (back press plus relaunch). If it does, task 4.6 adds the
+  practice (back press plus relaunch). If it does, task 11.2 adds the
   process-lifetime patch.

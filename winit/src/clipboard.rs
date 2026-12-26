@@ -151,16 +151,16 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod platform {
     use super::*;
 
-    use crate::platform::android;
+    #[cfg(target_os = "android")]
+    use crate::platform::android as system;
+    #[cfg(target_os = "ios")]
+    use crate::platform::ios as system;
 
-    use std::thread;
-
-    /// The system clipboard. Calls block on the system service, so they run
-    /// on their own thread.
+    /// The system clipboard. Only text is supported.
     pub struct Clipboard;
 
     impl Clipboard {
@@ -175,7 +175,13 @@ mod platform {
             kind: Kind,
             callback: impl FnOnce(Result<Content, Error>) + Send + 'static,
         ) {
-            let _ = thread::spawn(move || callback(android::read_clipboard(kind)));
+            if kind != Kind::Text {
+                log::warn!("unsupported clipboard kind: {kind:?}");
+                callback(Err(Error::ContentNotAvailable));
+                return;
+            }
+
+            run(move || callback(system::read_clipboard_text().map(Content::Text)));
         }
 
         /// Writes the given text contents to the [`Clipboard`].
@@ -184,13 +190,30 @@ mod platform {
             content: Content,
             callback: impl FnOnce(Result<(), Error>) + Send + 'static,
         ) {
-            let _ = thread::spawn(move || callback(android::write_clipboard(content)));
+            let Content::Text(text) = content else {
+                log::warn!("unsupported clipboard content: {content:?}");
+                callback(Err(Error::ClipboardUnavailable));
+                return;
+            };
+
+            run(move || callback(system::write_clipboard_text(&text)));
         }
+    }
+
+    /// Runs a clipboard call. Android calls block on the system service, so
+    /// they get their own thread; UIKit is main-thread only, so iOS calls run
+    /// on the event loop's.
+    fn run(call: impl FnOnce() + Send + 'static) {
+        #[cfg(target_os = "android")]
+        let _ = std::thread::spawn(call);
+
+        #[cfg(target_os = "ios")]
+        call();
     }
 }
 
-// TODO: Wasm and iOS support
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+// TODO: Wasm support
+#[cfg(target_arch = "wasm32")]
 mod platform {
     use super::*;
 

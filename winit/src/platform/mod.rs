@@ -8,6 +8,9 @@ use std::collections::VecDeque;
 #[cfg(any(target_os = "android", iced_check_android, test))]
 pub mod android;
 
+#[cfg(target_os = "ios")]
+pub mod ios;
+
 #[cfg(target_os = "android")]
 pub(crate) use android::entry::configure_event_loop;
 

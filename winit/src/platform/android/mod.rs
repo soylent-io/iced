@@ -255,37 +255,21 @@ mod shell {
         })
     }
 
-    /// Reads the clipboard through the helper's `ClipboardManager`.
+    /// Reads the clipboard text through the helper's `ClipboardManager`.
     ///
     /// Blocks on the system service.
-    pub fn read_clipboard(kind: clipboard::Kind) -> Result<clipboard::Content, clipboard::Error> {
-        match kind {
-            clipboard::Kind::Text => match java::clipboard_text() {
-                Some(Some(text)) => Ok(clipboard::Content::Text(text)),
-                Some(None) => Err(clipboard::Error::ContentNotAvailable),
-                None => Err(clipboard::Error::ClipboardUnavailable),
-            },
-            kind => {
-                log::warn!("unsupported clipboard kind: {kind:?}");
-
-                Err(clipboard::Error::ContentNotAvailable)
-            }
+    pub fn read_clipboard_text() -> Result<String, clipboard::Error> {
+        match java::clipboard_text() {
+            Some(Some(text)) => Ok(text),
+            Some(None) => Err(clipboard::Error::ContentNotAvailable),
+            None => Err(clipboard::Error::ClipboardUnavailable),
         }
     }
 
-    /// Writes the clipboard through the helper's `ClipboardManager`.
+    /// Writes the clipboard text through the helper's `ClipboardManager`.
     ///
     /// Blocks on the system service.
-    pub fn write_clipboard(content: clipboard::Content) -> Result<(), clipboard::Error> {
-        match content {
-            clipboard::Content::Text(text) => {
-                java::set_clipboard_text(&text).ok_or(clipboard::Error::ClipboardUnavailable)
-            }
-            content => {
-                log::warn!("unsupported clipboard content: {content:?}");
-
-                Err(clipboard::Error::ClipboardUnavailable)
-            }
-        }
+    pub fn write_clipboard_text(text: &str) -> Result<(), clipboard::Error> {
+        java::set_clipboard_text(text).ok_or(clipboard::Error::ClipboardUnavailable)
     }
 }

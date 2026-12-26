@@ -70,6 +70,7 @@ Build hosts:
 ## 7. Platform services
 
 - [ ] 7.1 Add iOS clipboard through `UIPasteboard` on the main thread. Verify a round trip between iced and another app on the simulator, and that an empty clipboard reads as none.
+  - Done: plain text through `UIPasteboard.generalPasteboard`, called on the event loop (main) thread without the per-call thread; an empty pasteboard reads as `ContentNotAvailable`. Android and iOS share one text-only `Clipboard` in `winit/src/clipboard.rs`. Pending: the simulator round trip (no Xcode on the build host).
 - [ ] 7.2 Add iOS system fonts through CoreText URL enumeration, and choose default family names. Record the names in `graphics/src/text.rs` comments. Verify that the `text` example renders CJK, Arabic and emoji without boxes on the simulator.
 - [ ] 7.3 Add the iOS system theme from `userInterfaceStyle` on resume and on trait change. Verify that toggling dark mode while `tour` runs switches the default theme.
 

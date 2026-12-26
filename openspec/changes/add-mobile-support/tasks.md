@@ -18,12 +18,12 @@ Build hosts:
 
 ## 1. Build for iOS
 
-- [ ] 1.1 Add `mobile/REBASE.md`, listing every shared file the mobile work touches and the rebase routine. Verify the file exists and is linked from `openspec/reference/iced-internals.md`.
-- [ ] 1.2 Relax the x11/wayland `compile_error!` in `src/lib.rs` to exclude android and ios. Verify `cargo check -p iced --target x86_64-apple-ios` gets past that error.
-- [ ] 1.3 Gate `arboard` (and its feature forwards) to desktop targets. Add a stub mobile clipboard returning `State::Unavailable`. Verify the iOS check passes the clipboard module.
-- [ ] 1.4 Gate `vello_cpu`/softbuffer and the x11/wayland dlopen features out of `iced_renderer` on android and ios, so `renderer` resolves to wgpu only. Verify `cargo tree --target aarch64-apple-ios -i softbuffer` and `-i wayland-backend` are empty.
-- [ ] 1.5 Extend the `conversion.rs` and `window/settings` cfg arms for android and ios. Add `core/src/window/settings/mobile.rs` with `edge_to_edge`. Verify `cargo check -p iced` passes for `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `x86_64-apple-ios` with default features.
-- [ ] 1.6 Verify desktop is unchanged: `cargo test --workspace` and `cargo lint` pass, and `Cargo.lock` gains no desktop-target packages.
+- [x] 1.1 Add `mobile/REBASE.md`, listing every shared file the mobile work touches and the rebase routine. Verify the file exists and is linked from `openspec/reference/iced-internals.md`.
+- [x] 1.2 Relax the x11/wayland `compile_error!` in `src/lib.rs` to exclude android and ios. Verify `cargo check -p iced --target x86_64-apple-ios` gets past that error.
+- [x] 1.3 Gate `arboard` (and its feature forwards) to desktop targets. Add a stub mobile clipboard returning `State::Unavailable`. Verify the iOS check passes the clipboard module.
+- [x] 1.4 Gate `vello_cpu`/softbuffer and the x11/wayland dlopen features out of `iced_renderer` on android and ios, so `renderer` resolves to wgpu only. Verify `cargo tree --target aarch64-apple-ios -i softbuffer` and `-i wayland-backend` are empty.
+- [x] 1.5 Extend the `conversion.rs` and `window/settings` cfg arms for android and ios. Add `core/src/window/settings/mobile.rs` with `edge_to_edge`. Verify `cargo check -p iced` passes for `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `x86_64-apple-ios` with default features.
+- [x] 1.6 Verify desktop is unchanged: `cargo test --workspace` and `cargo lint` pass, and `Cargo.lock` gains no desktop-target packages.
 
 ## 2. iOS packaging
 

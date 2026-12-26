@@ -3,6 +3,9 @@
 Snapshot of upstream `master` at 1778a675d (0.15.0-dev), taken 2026-12-25.
 Line numbers are approximate (`~`) where the code moves often.
 
+The shared files the mobile work touches, and the rebase routine, are listed
+in [`mobile/REBASE.md`](../../mobile/REBASE.md).
+
 ## Workspace
 
 - Edition 2024, MSRV 1.93 (`Cargo.toml:176-186`).

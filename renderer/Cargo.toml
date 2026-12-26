@@ -33,11 +33,13 @@ wayland = ["iced_vello_cpu?/wayland"]
 [dependencies]
 iced_graphics.workspace = true
 
-iced_vello_cpu.workspace = true
-iced_vello_cpu.optional = true
-
 iced_wgpu.workspace = true
 iced_wgpu.optional = true
 
 log.workspace = true
 thiserror.workspace = true
+
+# Mobile renders with wgpu only (design D9), so softbuffer is not built there.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+iced_vello_cpu.workspace = true
+iced_vello_cpu.optional = true

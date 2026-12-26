@@ -22,7 +22,13 @@ pub type Renderer = renderer::Renderer;
 /// [`iced`]: https://github.com/iced-rs/iced
 pub type Compositor = renderer::Compositor;
 
-#[cfg(all(feature = "wgpu-bare", feature = "vello-cpu"))]
+#[cfg(all(
+    feature = "wgpu-bare",
+    all(
+        feature = "vello-cpu",
+        not(any(target_os = "android", target_os = "ios"))
+    )
+))]
 mod renderer {
     pub type Renderer = crate::fallback::Renderer<iced_wgpu::Renderer, iced_vello_cpu::Renderer>;
 
@@ -30,19 +36,37 @@ mod renderer {
         crate::fallback::Compositor<iced_wgpu::window::Compositor, iced_vello_cpu::Compositor>;
 }
 
-#[cfg(all(feature = "wgpu-bare", not(feature = "vello-cpu")))]
+#[cfg(all(
+    feature = "wgpu-bare",
+    not(all(
+        feature = "vello-cpu",
+        not(any(target_os = "android", target_os = "ios"))
+    ))
+))]
 mod renderer {
     pub type Renderer = iced_wgpu::Renderer;
     pub type Compositor = iced_wgpu::window::Compositor;
 }
 
-#[cfg(all(not(feature = "wgpu-bare"), feature = "vello-cpu"))]
+#[cfg(all(
+    not(feature = "wgpu-bare"),
+    all(
+        feature = "vello-cpu",
+        not(any(target_os = "android", target_os = "ios"))
+    )
+))]
 mod renderer {
     pub type Renderer = iced_vello_cpu::Renderer;
     pub type Compositor = iced_vello_cpu::Compositor;
 }
 
-#[cfg(not(any(feature = "wgpu-bare", feature = "vello-cpu")))]
+#[cfg(not(any(
+    feature = "wgpu-bare",
+    all(
+        feature = "vello-cpu",
+        not(any(target_os = "android", target_os = "ios"))
+    )
+)))]
 mod renderer {
     #[cfg(not(debug_assertions))]
     compile_error!(

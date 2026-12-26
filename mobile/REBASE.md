@@ -1,0 +1,37 @@
+# Rebasing `mobile`
+
+The `mobile` branch of soylent-io/iced carries Android and iOS support on top
+of `iced-rs/iced` master. Mobile code lives in new, cfg-gated files. Shared
+files only get small hooks, listed below, so that rebases stay cheap.
+
+## Routine
+
+Rebase at least every two weeks:
+
+1. `git fetch upstream && git rebase upstream/master` on `mobile`.
+2. Resolve conflicts in the shared files below, keeping each hook as small
+   as it is described here.
+3. Check the mobile targets on acola-builder-macos:
+   `acola acola-builder-macos -- cargo check -p iced --target <target>` for
+   `x86_64-apple-ios`, `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+4. Check desktop on acola-builder-linux: `cargo test --workspace` and
+   `cargo lint`.
+5. Update this file if a hook moved, grew or was added.
+6. Push `mobile` with `--force-with-lease`.
+
+## Mobile-only files
+
+- `mobile/`: this file.
+- `core/src/window/settings/mobile.rs`
+
+## Hooks in shared files
+
+| File | Hook |
+|---|---|
+| `src/lib.rs` | The x11/wayland `compile_error!` excludes android and ios. |
+| `renderer/Cargo.toml` | `iced_vello_cpu` is a target-specific dependency, absent on android and ios. |
+| `renderer/src/lib.rs` | Renderer selection requires `vello-cpu` *and* a non-mobile target. Convert any new upstream `feature = "vello-cpu"` check the same way. |
+| `winit/Cargo.toml` | `arboard` is absent on android and ios. |
+| `winit/src/clipboard.rs` | The unavailable stub also serves android and ios. |
+| `winit/src/conversion.rs` | Key text and key-without-modifiers arms treat android and ios like wasm. |
+| `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |

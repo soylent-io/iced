@@ -15,10 +15,16 @@ mod platform;
 #[path = "settings/wasm.rs"]
 mod platform;
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[path = "settings/mobile.rs"]
+mod platform;
+
 #[cfg(not(any(
     target_os = "windows",
     target_os = "macos",
     target_os = "linux",
+    target_os = "android",
+    target_os = "ios",
     target_arch = "wasm32"
 )))]
 #[path = "settings/other.rs"]

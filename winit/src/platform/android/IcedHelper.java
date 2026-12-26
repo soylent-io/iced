@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.os.Build;
 import android.text.Editable;
 import android.text.Selection;
@@ -13,15 +14,19 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
+import java.util.Arrays;
+import java.util.List;
+
 /**
- * The Java side of iced's Android shell: text input, clipboard and theme
- * for a NativeActivity.
+ * The Java side of iced's Android shell: text input, insets, clipboard and
+ * theme for a NativeActivity.
  *
  * <p>iced loads it from a dex embedded in the app library. Rust calls its
  * public methods from any thread; they post UI work to the UI thread. The UI
@@ -41,6 +46,11 @@ public final class IcedHelper {
 
     private static native void nativeDismissed();
 
+    // Physical pixels covered by the system bars and display cutouts, and by
+    // the keyboard from the bottom.
+    private static native void nativeInsets(
+            int top, int right, int bottom, int left, int keyboard);
+
     private static native void nativeTheme(boolean dark);
 
     private final Activity activity;
@@ -48,6 +58,9 @@ public final class IcedHelper {
     private final ClipboardManager clipboard;
     private InputView view;
     private boolean keyboardVisible;
+
+    // The insets last sent to iced.
+    private int[] reported;
 
     public IcedHelper(Activity activity) {
         this.activity = activity;
@@ -65,9 +78,14 @@ public final class IcedHelper {
         View decor = activity.getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener(
                 (target, insets) -> {
-                    onInsets(insets);
+                    reportInsets(insets);
+                    onKeyboard(insets);
                     return target.onApplyWindowInsets(insets);
                 });
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            decor.setWindowInsetsAnimationCallback(new KeyboardAnimation(this));
+        }
 
         decor.requestApplyInsets();
 
@@ -132,7 +150,36 @@ public final class IcedHelper {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    void onInsets(WindowInsets insets) {
+    /** Reports the insets to iced when they changed. */
+    void reportInsets(WindowInsets insets) {
+        int[] next;
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets safe =
+                    insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
+
+            next = new int[] {safe.top, safe.right, safe.bottom, safe.left, keyboard.bottom};
+        } else {
+            next =
+                    new int[] {
+                        insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(),
+                        insets.getSystemWindowInsetBottom(),
+                        insets.getSystemWindowInsetLeft(),
+                        0
+                    };
+        }
+
+        if (!Arrays.equals(next, reported)) {
+            reported = next;
+            nativeInsets(next[0], next[1], next[2], next[3], next[4]);
+        }
+    }
+
+    /** Detects the user hiding the keyboard. */
+    void onKeyboard(WindowInsets insets) {
         if (Build.VERSION.SDK_INT < 30) {
             return;
         }
@@ -150,6 +197,23 @@ public final class IcedHelper {
         }
 
         keyboardVisible = visible;
+    }
+
+    /** Reports the keyboard inset on every frame of its animation. */
+    private static final class KeyboardAnimation extends WindowInsetsAnimation.Callback {
+        private final IcedHelper helper;
+
+        KeyboardAnimation(IcedHelper helper) {
+            super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+            this.helper = helper;
+        }
+
+        @Override
+        public WindowInsets onProgress(
+                WindowInsets insets, List<WindowInsetsAnimation> animations) {
+            helper.reportInsets(insets);
+            return insets;
+        }
     }
 
     static int utf8Length(CharSequence text) {

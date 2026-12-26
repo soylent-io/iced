@@ -91,6 +91,7 @@ where
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
                 redraw_at: None,
+                physical_insets: core::window::Insets::ZERO,
                 insets: core::window::Insets::ZERO,
                 frame_clock: FrameClock {
                     anchor: Instant::now(),
@@ -197,8 +198,10 @@ where
     pub surface_error_at: Option<Instant>,
     pub renderer: P::Renderer,
     pub redraw_at: Option<Instant>,
-    /// Zero unless the platform reports insets.
-    pub insets: core::window::Insets,
+    // In physical pixels; zero unless the platform reports insets.
+    physical_insets: core::window::Insets,
+    // The logical insets last sent to the application.
+    insets: core::window::Insets,
     frame_clock: FrameClock,
     preedit: Option<Preedit<P::Renderer>>,
     ime_state: Option<(Rectangle, input_method::Purpose)>,
@@ -371,6 +374,44 @@ where
                 }
             }
         }
+    }
+
+    pub fn insets(&self) -> core::window::Insets {
+        self.insets
+    }
+
+    /// Sets the insets the platform reports, in physical pixels.
+    #[cfg_attr(
+        not(any(target_os = "android", iced_check_android)),
+        allow(dead_code, reason = "only mobile platforms report insets")
+    )]
+    pub fn set_physical_insets(&mut self, insets: core::window::Insets) {
+        self.physical_insets = insets;
+    }
+
+    /// Converts the physical insets with the current scale factor. Returns
+    /// them if they changed since the last call.
+    pub fn update_insets(&mut self) -> Option<core::window::Insets> {
+        let scale = self.state.scale_factor();
+        let core::window::Insets {
+            safe_area,
+            keyboard,
+        } = self.physical_insets;
+
+        let insets = core::window::Insets {
+            safe_area: core::Padding {
+                top: safe_area.top / scale,
+                right: safe_area.right / scale,
+                bottom: safe_area.bottom / scale,
+                left: safe_area.left / scale,
+            },
+            keyboard: keyboard / scale,
+        };
+
+        (insets != self.insets).then(|| {
+            self.insets = insets;
+            insets
+        })
     }
 
     pub fn update_mouse(&mut self, interaction: mouse::Interaction) {

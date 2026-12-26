@@ -1,4 +1,5 @@
-//! The Android shell: the entry point, plus text input, clipboard and theme
+//! The Android shell: the entry point, plus text input, insets, clipboard and
+//! theme
 //! through `IcedHelper`, a Java class that `build.rs` compiles to dex. It is
 //! embedded in the library and loaded at startup.
 //!
@@ -38,7 +39,20 @@ mod shell {
     pub(super) enum Event {
         Edit(Edit),
         Dismissed,
+        /// In physical pixels.
+        Insets(window::Insets),
         Theme(theme::Mode),
+    }
+
+    /// The reports [`drain`] takes for a window.
+    #[derive(Debug)]
+    pub struct Drained {
+        /// The window of the reports.
+        pub window: window::Id,
+        /// Whether the user dismissed the keyboard, which unfocuses the field.
+        pub is_dismissed: bool,
+        /// The insets in physical pixels, if new or the window is.
+        pub insets: Option<window::Insets>,
     }
 
     /// Wakes the event loop.
@@ -55,6 +69,9 @@ mod shell {
         window: Option<window::Id>,
         events: Vec<core::Event>,
         is_dismissed: bool,
+        // The latest insets, and the window `drain` gave them to.
+        insets: Option<window::Insets>,
+        insets_window: Option<window::Id>,
         signals: Option<mpsc::UnboundedSender<Signal>>,
         is_woken: bool,
         composer: Composer,
@@ -71,6 +88,8 @@ mod shell {
         window: None,
         events: Vec::new(),
         is_dismissed: false,
+        insets: None,
+        insets_window: None,
         signals: None,
         is_woken: false,
         composer: Composer::new(),
@@ -115,6 +134,11 @@ mod shell {
             }
             Event::Dismissed => {
                 state.is_dismissed = true;
+                state.wake();
+            }
+            Event::Insets(insets) => {
+                state.insets = Some(insets);
+                state.insets_window = None;
                 state.wake();
             }
             Event::Theme(mode) => {
@@ -166,7 +190,10 @@ mod shell {
         state.signals = Some(sender);
         state.is_woken = false;
 
-        if !state.events.is_empty() || state.is_dismissed {
+        if !state.events.is_empty()
+            || state.is_dismissed
+            || (state.insets.is_some() && state.insets_window.is_none())
+        {
             state.wake();
         }
 
@@ -178,6 +205,8 @@ mod shell {
         let mut state = state();
         let applied = state.applied;
 
+        state.window = Some(window);
+
         let was_enabled = match &state.sent {
             Some((sent, sent_applied)) if sent == input_method && *sent_applied == applied => {
                 return;
@@ -185,8 +214,6 @@ mod shell {
             Some((sent, _)) => sent.is_enabled(),
             None => false,
         };
-
-        state.window = Some(window);
 
         if input_method.is_enabled() != was_enabled {
             state.composer.reset();
@@ -206,10 +233,10 @@ mod shell {
         java::update(&ime::Request::new(input_method), applied);
     }
 
-    /// Takes the events of the helper.
+    /// Takes the events of the helper, and its other reports.
     ///
-    /// Returns the window to unfocus if the user dismissed the keyboard.
-    pub fn drain(events: &mut Vec<(window::Id, core::Event)>) -> Option<window::Id> {
+    /// Reports wait until the helper has a window.
+    pub fn drain(events: &mut Vec<(window::Id, core::Event)>) -> Option<Drained> {
         let mut state = state();
 
         state.is_woken = false;
@@ -219,7 +246,13 @@ mod shell {
         events.extend(state.events.drain(..).map(|event| (window, event)));
         state.applied += std::mem::take(&mut state.queued);
 
-        std::mem::take(&mut state.is_dismissed).then_some(window)
+        let is_new = state.insets_window.replace(window) != Some(window);
+
+        Some(Drained {
+            window,
+            is_dismissed: std::mem::take(&mut state.is_dismissed),
+            insets: state.insets.filter(|_| is_new),
+        })
     }
 
     /// Reads the clipboard through the helper's `ClipboardManager`.

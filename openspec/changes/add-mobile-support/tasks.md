@@ -113,6 +113,7 @@ Build hosts:
 ## 13. Android safe area
 
 - [ ] 13.1 Add Android insets from the helper (systemBars, displayCutout, ime, with the inset animation). Verify that the `events` example logs non-zero status, nav and keyboard insets, updated on rotation and keyboard open.
+  - Done: the helper reports systemBars plus displayCutout and the ime inset (API 30+; the system window insets before), on every frame of the keyboard animation. The shell stores them on the window, converts them with the current scale factor and sends `window::Event::InsetsChanged` when the result changes, also on a scale change; `window::insets` returns them. Pending: the `events` example on the emulator.
 - [ ] 13.2 Verify that the default safe-area layout and `ensure_visible` from group 6 work on Android: `tour` has no widgets under the bars, and the bottom field of `todos` stays visible with the keyboard open.
 
 ## 14. Android platform services

@@ -6,7 +6,8 @@
 use super::ime::{self, Edit};
 use super::{Event, push};
 
-use crate::core::theme;
+use crate::core::window;
+use crate::core::{Padding, theme};
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
@@ -181,6 +182,11 @@ fn load<'local>(
                     native_dismissed as *mut c_void,
                 ),
                 NativeMethod::from_raw_parts(
+                    jni_str!("nativeInsets"),
+                    jni_str!("(IIIII)V"),
+                    native_insets as *mut c_void,
+                ),
+                NativeMethod::from_raw_parts(
                     jni_str!("nativeTheme"),
                     jni_str!("(Z)V"),
                     native_theme as *mut c_void,
@@ -341,6 +347,26 @@ extern "system" fn native_key<'local>(
 
 extern "system" fn native_dismissed<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>) {
     push(Event::Dismissed);
+}
+
+extern "system" fn native_insets<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    top: jint,
+    right: jint,
+    bottom: jint,
+    left: jint,
+    keyboard: jint,
+) {
+    push(Event::Insets(window::Insets {
+        safe_area: Padding {
+            top: top as f32,
+            right: right as f32,
+            bottom: bottom as f32,
+            left: left as f32,
+        },
+        keyboard: keyboard as f32,
+    }));
 }
 
 extern "system" fn native_theme<'local>(

@@ -1199,17 +1199,36 @@ async fn run_instance<P>(
                             actions = 0;
                         }
 
-                        // The user dismissed the keyboard: unfocus the field.
                         #[cfg(any(target_os = "android", iced_check_android))]
-                        if let Some(id) = platform::android::drain(&mut events)
+                        if let Some(platform::android::Drained {
+                            window: id,
+                            is_dismissed,
+                            insets,
+                        }) = platform::android::drain(&mut events)
                             && let Some(window) = window_manager.get_mut(id)
-                            && let Some(ui) = user_interfaces.get_mut(&id)
                         {
-                            ui.operate(
-                                &window.renderer,
-                                &mut operation::focusable::unfocus::<()>(),
-                            );
-                            window.raw.request_redraw();
+                            if let Some(insets) = insets {
+                                window.set_physical_insets(insets);
+                            }
+
+                            // The user dismissed the keyboard: unfocus the field.
+                            if is_dismissed && let Some(ui) = user_interfaces.get_mut(&id) {
+                                ui.operate(
+                                    &window.renderer,
+                                    &mut operation::focusable::unfocus::<()>(),
+                                );
+                                window.raw.request_redraw();
+                            }
+                        }
+
+                        // After platform reports and scale factor changes.
+                        for (id, window) in window_manager.iter_mut() {
+                            if let Some(insets) = window.update_insets() {
+                                events.push((
+                                    id,
+                                    core::Event::Window(window::Event::InsetsChanged(insets)),
+                                ));
+                            }
                         }
 
                         if events.is_empty() && messages.is_empty() && window_manager.is_idle() {
@@ -1625,7 +1644,7 @@ fn run_action<'a, P, C>(
             }
             window::Action::GetInsets(id, channel) => {
                 if let Some(window) = window_manager.get(id) {
-                    let _ = channel.send(window.insets);
+                    let _ = channel.send(window.insets());
                 }
             }
             window::Action::Move(id, position) => {

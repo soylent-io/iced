@@ -6,6 +6,8 @@
 use super::ime::{self, Edit};
 use super::{Event, push};
 
+use crate::core::theme;
+
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::refs::Global;
@@ -178,6 +180,11 @@ fn load<'local>(
                     jni_str!("()V"),
                     native_dismissed as *mut c_void,
                 ),
+                NativeMethod::from_raw_parts(
+                    jni_str!("nativeTheme"),
+                    jni_str!("(Z)V"),
+                    native_theme as *mut c_void,
+                ),
             ],
         )?;
     }
@@ -215,6 +222,60 @@ pub fn update(request: &ime::Request, applied: u64) {
         )?
         .v()
     });
+}
+
+/// Calls `IcedHelper.isNightMode`.
+pub fn system_theme() -> Option<theme::Mode> {
+    with(|env, helper| {
+        env.call_method(helper, jni_str!("isNightMode"), jni_sig!("()Z"), &[])?
+            .z()
+    })
+    .map(mode)
+}
+
+fn mode(dark: bool) -> theme::Mode {
+    if dark {
+        theme::Mode::Dark
+    } else {
+        theme::Mode::Light
+    }
+}
+
+/// Calls `IcedHelper.getClipboardText`. Blocks on the system service.
+pub fn clipboard_text() -> Option<Option<String>> {
+    with(|env, helper| {
+        let text = env
+            .call_method(
+                helper,
+                jni_str!("getClipboardText"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+
+        if text.is_null() {
+            return Ok(None);
+        }
+
+        let text = env.cast_local::<JString<'_>>(text)?;
+
+        text.try_to_string(env).map(Some)
+    })
+}
+
+/// Calls `IcedHelper.setClipboardText`. Blocks on the system service.
+pub fn set_clipboard_text(text: &str) -> Option<()> {
+    with(|env, helper| {
+        let text = env.new_string(text)?;
+
+        env.call_method(
+            helper,
+            jni_str!("setClipboardText"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&text)],
+        )?
+        .v()
+    })
 }
 
 fn bytes(length: jint) -> usize {
@@ -280,4 +341,12 @@ extern "system" fn native_key<'local>(
 
 extern "system" fn native_dismissed<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>) {
     push(Event::Dismissed);
+}
+
+extern "system" fn native_theme<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    dark: jni::sys::jboolean,
+) {
+    push(Event::Theme(mode(dark)));
 }

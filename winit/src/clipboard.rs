@@ -151,8 +151,46 @@ mod platform {
     }
 }
 
-// TODO: Wasm support
-#[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "android")]
+mod platform {
+    use super::*;
+
+    use crate::platform::android;
+
+    use std::thread;
+
+    /// The system clipboard. Calls block on the system service, so they run
+    /// on their own thread.
+    pub struct Clipboard;
+
+    impl Clipboard {
+        /// Creates a new [`Clipboard`].
+        pub fn new() -> Self {
+            Self
+        }
+
+        /// Reads the current content of the [`Clipboard`] as text.
+        pub fn read(
+            &self,
+            kind: Kind,
+            callback: impl FnOnce(Result<Content, Error>) + Send + 'static,
+        ) {
+            let _ = thread::spawn(move || callback(android::read_clipboard(kind)));
+        }
+
+        /// Writes the given text contents to the [`Clipboard`].
+        pub fn write(
+            &mut self,
+            content: Content,
+            callback: impl FnOnce(Result<(), Error>) + Send + 'static,
+        ) {
+            let _ = thread::spawn(move || callback(android::write_clipboard(content)));
+        }
+    }
+}
+
+// TODO: Wasm and iOS support
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
 mod platform {
     use super::*;
 

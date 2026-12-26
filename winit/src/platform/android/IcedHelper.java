@@ -1,7 +1,10 @@
 package rs.iced.android;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.text.Editable;
 import android.text.Selection;
@@ -16,7 +19,8 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 /**
- * The Java side of iced's Android shell: text input for a NativeActivity.
+ * The Java side of iced's Android shell: text input, clipboard and theme
+ * for a NativeActivity.
  *
  * <p>iced loads it from a dex embedded in the app library. Rust calls its
  * public methods from any thread; they post UI work to the UI thread. The UI
@@ -36,8 +40,11 @@ public final class IcedHelper {
 
     private static native void nativeDismissed();
 
+    private static native void nativeTheme(boolean dark);
+
     private final Activity activity;
     private final InputMethodManager inputMethods;
+    private final ClipboardManager clipboard;
     private InputView view;
     private boolean keyboardVisible;
 
@@ -45,6 +52,7 @@ public final class IcedHelper {
         this.activity = activity;
         this.inputMethods =
                 (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        this.clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
 
         activity.runOnUiThread(this::attach);
     }
@@ -90,6 +98,34 @@ public final class IcedHelper {
                                 applied);
                     }
                 });
+    }
+
+    /** Whether the system is in dark mode. */
+    public boolean isNightMode() {
+        return isNightMode(activity.getResources().getConfiguration());
+    }
+
+    /** Returns the text on the clipboard, or null if it holds none. */
+    public String getClipboardText() {
+        ClipData clip = clipboard.getPrimaryClip();
+
+        if (clip == null || clip.getItemCount() == 0) {
+            return null;
+        }
+
+        CharSequence text = clip.getItemAt(0).coerceToText(activity);
+
+        return text == null || text.length() == 0 ? null : text.toString();
+    }
+
+    /** Puts the given text on the clipboard. */
+    public void setClipboardText(String text) {
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, text));
+    }
+
+    static boolean isNightMode(Configuration configuration) {
+        return (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
     }
 
     void onInsets(WindowInsets insets) {
@@ -183,6 +219,12 @@ public final class IcedHelper {
             }
 
             return new Connection(this);
+        }
+
+        @Override
+        protected void onConfigurationChanged(Configuration configuration) {
+            super.onConfigurationChanged(configuration);
+            nativeTheme(isNightMode(configuration));
         }
 
         void update(

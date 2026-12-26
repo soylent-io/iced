@@ -116,8 +116,11 @@ Build hosts:
 ## 14. Android platform services
 
 - [ ] 14.1 Add Android clipboard through the helper's `ClipboardManager`. Verify a round trip with another app, and that an empty clipboard reads as none.
+  - Done: plain text through the helper's `ClipboardManager` on a thread per call; an empty clipboard reads as `ContentNotAvailable`, as arboard does on desktop. arboard is gated out of Android and iOS. Pending: the emulator round trip.
 - [ ] 14.2 Add Android system fonts (`/system/fonts`, `/product/fonts` if fontdb misses them) and default families. Verify that the `text` example renders Roboto plus CJK, Arabic and emoji without boxes.
+  - Done: fontdb has no Android scan, so the font files of `/system/fonts` and `/product/fonts` are loaded with the built-in fonts; the defaults are Roboto, Noto Serif and Droid Sans Mono. Pending: an Android build and the `text` example on the emulator.
 - [ ] 14.3 Add the Android system theme from `uiModeNight` on resume and `ConfigChanged`. Verify that toggling dark mode switches the default theme in `tour`.
+  - Done: the helper reads `Configuration.uiMode` at startup and on resume, and reports changes from `View.onConfigurationChanged`, feeding `NotifyTheme`. Difference from D10: winit 0.30 turns `ConfigChanged` into a `ScaleFactorChanged`, so the helper is the source instead of `AndroidApp::config()`. Pending: the emulator check.
 
 ## 15. M2 integration
 

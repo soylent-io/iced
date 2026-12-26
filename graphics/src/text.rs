@@ -120,8 +120,7 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
     static FONT_SYSTEM: OnceLock<RwLock<FontSystem>> = OnceLock::new();
 
     FONT_SYSTEM.get_or_init(|| {
-        #[allow(unused_mut)]
-        let mut raw = cosmic_text::FontSystem::new_with_fonts([
+        let fonts = [
             cosmic_text::fontdb::Source::Binary(Arc::new(
                 include_bytes!("../fonts/Iced-Icons.ttf").as_slice(),
             )),
@@ -129,7 +128,28 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
             cosmic_text::fontdb::Source::Binary(Arc::new(
                 include_bytes!("../fonts/FiraSans-Regular.ttf").as_slice(),
             )),
-        ]);
+        ];
+
+        // fontdb doesn't scan for system fonts on Android.
+        #[cfg(target_os = "android")]
+        let fonts = fonts.into_iter().chain(
+            ["/system/fonts", "/product/fonts"]
+                .into_iter()
+                .filter_map(|dir| std::fs::read_dir(dir).ok())
+                .flatten()
+                .filter_map(|entry| {
+                    let path = entry.ok()?.path();
+                    let extension = path.extension()?.to_str()?;
+
+                    ["ttf", "otf", "ttc", "otc"]
+                        .iter()
+                        .any(|font| extension.eq_ignore_ascii_case(font))
+                        .then_some(cosmic_text::fontdb::Source::File(path))
+                }),
+        );
+
+        #[allow(unused_mut)]
+        let mut raw = cosmic_text::FontSystem::new_with_fonts(fonts);
 
         #[cfg(feature = "fira-sans")]
         raw.db_mut().set_sans_serif_family("Fira Sans");
@@ -148,6 +168,14 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
             raw.db_mut().set_sans_serif_family("Segoe UI");
             raw.db_mut().set_serif_family("Times New Roman");
             raw.db_mut().set_monospace_family("Consolas");
+        }
+
+        #[cfg(target_os = "android")]
+        {
+            #[cfg(not(feature = "fira-sans"))]
+            raw.db_mut().set_sans_serif_family("Roboto");
+            raw.db_mut().set_serif_family("Noto Serif");
+            raw.db_mut().set_monospace_family("Droid Sans Mono");
         }
 
         RwLock::new(FontSystem {

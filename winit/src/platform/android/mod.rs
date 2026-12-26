@@ -1,6 +1,6 @@
-//! The Android shell: the entry point, and text input through `IcedHelper`,
-//! a Java class that `build.rs` compiles to dex. It is embedded in the
-//! library and loaded at startup.
+//! The Android shell: the entry point, plus text input, clipboard and theme
+//! through `IcedHelper`, a Java class that `build.rs` compiles to dex. It is
+//! embedded in the library and loaded at startup.
 //!
 //! The helper reports from the UI thread. Its reports are queued here and
 //! wake the event loop, which takes them with [`drain`].
@@ -24,7 +24,9 @@ mod shell {
     use super::ime::{self, Composer, Edit};
     use super::java;
 
+    use crate::core::clipboard;
     use crate::core::input_method;
+    use crate::core::theme;
     use crate::core::window;
     use crate::core::{self, InputMethod};
     use crate::futures::futures::channel::mpsc;
@@ -36,6 +38,7 @@ mod shell {
     pub(super) enum Event {
         Edit(Edit),
         Dismissed,
+        Theme(theme::Mode),
     }
 
     /// Wakes the event loop.
@@ -43,6 +46,8 @@ mod shell {
     pub enum Signal {
         /// Reports wait in [`drain`].
         Wake,
+        /// The system theme changed.
+        Theme(theme::Mode),
     }
 
     struct State {
@@ -112,12 +117,17 @@ mod shell {
                 state.is_dismissed = true;
                 state.wake();
             }
+            Event::Theme(mode) => {
+                state.signal(Signal::Theme(mode));
+            }
         }
     }
 
     /// Loads the helper into the activity of the app, if needed.
+    ///
+    /// Returns the system theme when it loads a new helper.
     #[cfg(target_os = "android")]
-    pub fn resumed(event_loop: &winit::event_loop::ActiveEventLoop) {
+    pub fn resumed(event_loop: &winit::event_loop::ActiveEventLoop) -> Option<theme::Mode> {
         use winit::platform::android::ActiveEventLoopExtAndroid;
 
         let app = event_loop.android_app();
@@ -127,15 +137,25 @@ mod shell {
         #[allow(unsafe_code)]
         let is_new = unsafe { java::attach(app.vm_as_ptr(), app.activity_as_ptr()) };
 
-        if is_new {
-            let mut state = state();
-
-            // A new helper has sent no edits and knows no field.
-            state.applied = 0;
-            state.queued = 0;
-            state.sent = state.sent.take().map(|(sent, _)| (sent, u64::MAX));
-            state.wake();
+        if !is_new {
+            return None;
         }
+
+        // Later changes arrive through `nativeTheme`.
+        let theme = java::system_theme();
+        let mut state = state();
+
+        // A new helper has sent no edits and knows no field.
+        state.applied = 0;
+        state.queued = 0;
+        state.sent = state.sent.take().map(|(sent, _)| (sent, u64::MAX));
+        state.wake();
+
+        if let Some(mode) = theme {
+            state.signal(Signal::Theme(mode));
+        }
+
+        theme
     }
 
     /// Returns the [`Signal`]s of the helper. Replaces any earlier receiver.
@@ -200,5 +220,39 @@ mod shell {
         state.applied += std::mem::take(&mut state.queued);
 
         std::mem::take(&mut state.is_dismissed).then_some(window)
+    }
+
+    /// Reads the clipboard through the helper's `ClipboardManager`.
+    ///
+    /// Blocks on the system service.
+    pub fn read_clipboard(kind: clipboard::Kind) -> Result<clipboard::Content, clipboard::Error> {
+        match kind {
+            clipboard::Kind::Text => match java::clipboard_text() {
+                Some(Some(text)) => Ok(clipboard::Content::Text(text)),
+                Some(None) => Err(clipboard::Error::ContentNotAvailable),
+                None => Err(clipboard::Error::ClipboardUnavailable),
+            },
+            kind => {
+                log::warn!("unsupported clipboard kind: {kind:?}");
+
+                Err(clipboard::Error::ContentNotAvailable)
+            }
+        }
+    }
+
+    /// Writes the clipboard through the helper's `ClipboardManager`.
+    ///
+    /// Blocks on the system service.
+    pub fn write_clipboard(content: clipboard::Content) -> Result<(), clipboard::Error> {
+        match content {
+            clipboard::Content::Text(text) => {
+                java::set_clipboard_text(&text).ok_or(clipboard::Error::ClipboardUnavailable)
+            }
+            content => {
+                log::warn!("unsupported clipboard content: {content:?}");
+
+                Err(clipboard::Error::ClipboardUnavailable)
+            }
+        }
     }
 }

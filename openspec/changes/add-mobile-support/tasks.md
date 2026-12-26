@@ -83,12 +83,12 @@ Build hosts:
 ## 9. Build for Android
 
 - [x] 9.1 Add the target-specific `android-native-activity` feature on the current winit dependency in `winit/Cargo.toml`. The `soylent-io/winit` fork is created at the first winit patch (2.3 or 11.2). Verify that `cargo tree -p iced_winit --target aarch64-linux-android -i android-activity` shows `native-activity`, and that the desktop `cargo tree` is unchanged.
-- [ ] 9.2 Verify `cargo check -p iced` passes for `aarch64-linux-android` and `x86_64-linux-android` with default features, fixing any Android-only cfg gaps that M1's gates missed.
+- [x] 9.2 Verify `cargo check -p iced` passes for `aarch64-linux-android` and `x86_64-linux-android` with default features, fixing any Android-only cfg gaps that M1's gates missed.
 
 ## 10. Android entry and packaging
 
 - [ ] 10.1 Add `platform::android::set_app` and the app slot. Wire `with_android_app` into the event loop build. Add `Error::MissingAndroidApp`. Re-export `AndroidApp` and add the `iced::android_main!` macro. Verify with a unit test that `run` without an app returns `MissingAndroidApp`.
-- [ ] 10.2 Add the `cdylib` lib to `mobile/demo`, with a build script that wraps the enabled example's `main.rs` (D11), and `android_main!`. Verify `cargo check -p iced_mobile_demo --features counter` passes for both Android targets.
+- [x] 10.2 Add the `cdylib` lib to `mobile/demo`, with a build script that wraps the enabled example's `main.rs` (D11), and `android_main!`. Verify `cargo check -p iced_mobile_demo --features counter` passes for both Android targets.
 - [ ] 10.3 Add `mobile/android/`: a Gradle project with no Java, a NativeActivity manifest with the D5 `configChanges`, and `build.sh <example>` (cargo-ndk plus `installDebug`). Verify `./mobile/android/build.sh counter` installs on an API 34 emulator, and that `counter` renders.
 - [ ] 10.4 Document Android in `docs/mobile.md` (NDK r27+, SDK build-tools, targets, commands). Verify the documented commands run as written.
 

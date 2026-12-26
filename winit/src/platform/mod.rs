@@ -9,11 +9,11 @@ use std::collections::VecDeque;
 pub mod android;
 
 #[cfg(target_os = "android")]
-pub use android::configure_event_loop;
+pub(crate) use android::configure_event_loop;
 
 /// Prepares the event loop for the platform.
 #[cfg(not(target_os = "android"))]
-pub fn configure_event_loop<T>(
+pub(crate) fn configure_event_loop<T>(
     _builder: &mut winit::event_loop::EventLoopBuilder<T>,
 ) -> Result<(), crate::Error> {
     Ok(())

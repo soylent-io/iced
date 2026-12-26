@@ -235,6 +235,9 @@ impl<P: Program + 'static> Emulator<P> {
                         window::Action::GetScaleFactor(id, sender) if id == self.window => {
                             let _ = sender.send(1.0);
                         }
+                        window::Action::GetInsets(id, sender) if id == self.window => {
+                            let _ = sender.send(core::window::Insets::ZERO);
+                        }
                         window::Action::GetMode(id, sender) if id == self.window => {
                             let _ = sender.send(core::window::Mode::Windowed);
                         }
@@ -570,4 +573,82 @@ fn load_font(font: Cow<'static, [u8]>) -> Result<(), font::Error> {
         .load_font(font);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::core::widget::Text;
+    use crate::futures::backend::native::thread_pool;
+
+    use std::time::Duration;
+
+    /// Asks for the insets of its window at boot.
+    struct AskInsets;
+
+    impl Program for AskInsets {
+        type State = Option<window::Insets>;
+        type Message = window::Insets;
+        type Theme = core::Theme;
+        type Renderer = ();
+        type Executor = thread_pool::Executor;
+
+        fn name() -> &'static str {
+            "insets"
+        }
+
+        fn settings(&self) -> core::Settings {
+            core::Settings::default()
+        }
+
+        fn window(&self) -> Option<window::Settings> {
+            Some(window::Settings::default())
+        }
+
+        fn boot(&self) -> (Self::State, Task<Self::Message>) {
+            (
+                None,
+                runtime::window::latest().and_then(runtime::window::insets),
+            )
+        }
+
+        fn update(&self, state: &mut Self::State, insets: Self::Message) -> Task<Self::Message> {
+            *state = Some(insets);
+
+            Task::none()
+        }
+
+        fn view<'a>(
+            &self,
+            _state: &'a Self::State,
+            _window: window::Id,
+        ) -> impl Widget<Self::Message, Self::Theme, Self::Renderer> + 'a {
+            Text::new("Insets")
+        }
+    }
+
+    #[test]
+    fn insets_are_zero_on_desktop() {
+        let (sender, mut receiver) = mpsc::channel(100);
+        let mut emulator =
+            Emulator::new(sender, &AskInsets, Mode::Immediate, Size::new(400.0, 300.0));
+
+        let start = Instant::now();
+
+        while emulator.state().is_none() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "Insets never arrived"
+            );
+
+            match receiver.try_recv() {
+                Ok(Event::Action(action)) => emulator.perform(&AskInsets, action),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+
+        assert_eq!(*emulator.state(), Some(window::Insets::ZERO));
+    }
 }

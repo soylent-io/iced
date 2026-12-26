@@ -61,7 +61,8 @@ Build hosts:
 ## 6. Safe area
 
 - [ ] 6.1 Verify what winit 0.30 iOS reports for `inner_size` vs. the view bounds and the Metal layer size. Make the surface cover the full view. Verify that a full-screen colored background reaches all edges on an iPhone simulator.
-- [ ] 6.2 Add the core API: `window::Insets`, `window::Event::InsetsChanged` and `window::insets(id)`, all zero on desktop. Verify with a desktop `iced_test` case that the insets are zero.
+- [x] 6.2 Add the core API: `window::Insets`, `window::Event::InsetsChanged` and `window::insets(id)`, all zero on desktop. Verify with a desktop `iced_test` case that the insets are zero.
+  - Done: `Insets::ZERO` in the winit shell (a per-window field for the platforms to set) and in the `iced_test` emulator. `insets_are_zero_on_desktop` in `test/src/emulator.rs` runs `window::insets` through the emulator; the winit shell starts every window at zero.
 - [ ] 6.3 Add iOS insets from `safeAreaInsets` and the keyboard frame notifications. Verify that the `events` example logs non-zero insets on the iPhone simulator in portrait and landscape, plus a keyboard inset on focus.
 - [ ] 6.4 Lay out the root content inside the safe area minus the keyboard inset by default, with the `edge_to_edge` opt-out. Verify that `tour` has no widgets under the bars or home indicator, with the background reaching the edges.
 - [ ] 6.5 Add the `focusable::ensure_visible` operation, run after keyboard inset changes. Verify that a text field at the bottom of `todos` stays visible when the keyboard opens.

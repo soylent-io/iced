@@ -1623,6 +1623,11 @@ fn run_action<'a, P, C>(
                     let _ = channel.send(scale_factor as f32);
                 }
             }
+            window::Action::GetInsets(id, channel) => {
+                if let Some(window) = window_manager.get(id) {
+                    let _ = channel.send(window.insets);
+                }
+            }
             window::Action::Move(id, position) => {
                 if let Some(window) = window_manager.get_mut(id) {
                     window.raw.set_outer_position(winit::dpi::LogicalPosition {

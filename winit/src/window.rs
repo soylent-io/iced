@@ -91,6 +91,7 @@ where
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
                 redraw_at: None,
+                insets: core::window::Insets::ZERO,
                 frame_clock: FrameClock {
                     anchor: Instant::now(),
                     period: None,
@@ -196,6 +197,8 @@ where
     pub surface_error_at: Option<Instant>,
     pub renderer: P::Renderer,
     pub redraw_at: Option<Instant>,
+    /// Zero unless the platform reports insets.
+    pub insets: core::window::Insets,
     frame_clock: FrameClock,
     preedit: Option<Preedit<P::Renderer>>,
     ime_state: Option<(Rectangle, input_method::Purpose)>,

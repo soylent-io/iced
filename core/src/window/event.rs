@@ -1,4 +1,5 @@
 use crate::time::Instant;
+use crate::window::Insets;
 use crate::{Point, Size};
 
 use std::path::PathBuf;
@@ -32,6 +33,13 @@ pub enum Event {
 
     /// A window changed its scale factor.
     Rescaled(f32),
+
+    /// The [`Insets`] of a window changed.
+    ///
+    /// ## Platform-specific
+    ///
+    /// - **Desktop / Web:** Not sent; the insets are always zero.
+    InsetsChanged(Insets),
 
     /// A window redraw was requested.
     ///

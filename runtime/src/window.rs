@@ -1,7 +1,7 @@
 //! Build window-based GUI applications.
 use crate::core::time::Instant;
 use crate::core::window::{
-    Direction, Event, Icon, Id, Level, Mode, Screenshot, Settings, UserAttention,
+    Direction, Event, Icon, Id, Insets, Level, Mode, Screenshot, Settings, UserAttention,
 };
 use crate::core::{Point, Size, Window};
 use crate::futures::Subscription;
@@ -63,6 +63,9 @@ pub enum Action {
 
     /// Get the current scale factor (DPI) of the window.
     GetScaleFactor(Id, oneshot::Sender<f32>),
+
+    /// Get the current [`Insets`] of the window.
+    GetInsets(Id, oneshot::Sender<Insets>),
 
     /// Move the window to the given logical coordinates.
     ///
@@ -353,6 +356,12 @@ pub fn position(id: Id) -> Task<Option<Point>> {
 /// Gets the scale factor of the window with the given [`Id`].
 pub fn scale_factor(id: Id) -> Task<f32> {
     task::oneshot(move |channel| crate::Action::Window(Action::GetScaleFactor(id, channel)))
+}
+
+/// Gets the [`Insets`] of the window with the given [`Id`]; zero on desktop
+/// and web.
+pub fn insets(id: Id) -> Task<Insets> {
+    task::oneshot(move |channel| crate::Action::Window(Action::GetInsets(id, channel)))
 }
 
 /// Moves the window to the given logical coordinates.

@@ -108,6 +108,12 @@ pub fn window_attributes(
             });
     }
 
+    // winit's iOS window takes its frame from the size: cover the screen.
+    #[cfg(target_os = "ios")]
+    {
+        attributes.inner_size = None;
+    }
+
     #[cfg(target_os = "macos")]
     {
         use winit::platform::macos::WindowAttributesExtMacOS;

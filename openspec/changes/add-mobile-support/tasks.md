@@ -61,6 +61,7 @@ Build hosts:
 ## 6. Safe area
 
 - [ ] 6.1 Verify what winit 0.30 iOS reports for `inner_size` vs. the view bounds and the Metal layer size. Make the surface cover the full view. Verify that a full-screen colored background reaches all edges on an iPhone simulator.
+  - Done: winit 0.30 iOS reports `inner_size` as the safe-area rect, while its `Resized` events, the view frame and wgpu's Metal layer (which tracks the view bounds) use the full window bounds. winit also takes the iOS window frame from `inner_size`, so iced no longer sets it there and the window covers the screen; the initial viewport uses `outer_size`, so the surface gets the full view size from the start. Pending: the simulator check, which needs Xcode.
 - [x] 6.2 Add the core API: `window::Insets`, `window::Event::InsetsChanged` and `window::insets(id)`, all zero on desktop. Verify with a desktop `iced_test` case that the insets are zero.
   - Done: `Insets::ZERO` in the winit shell (a per-window field for the platforms to set) and in the `iced_test` emulator. `insets_are_zero_on_desktop` in `test/src/emulator.rs` runs `window::insets` through the emulator; the winit shell starts every window at zero.
 - [ ] 6.3 Add iOS insets from `safeAreaInsets` and the keyboard frame notifications. Verify that the `events` example logs non-zero insets on the iPhone simulator in portrait and landscape, plus a keyboard inset on focus.

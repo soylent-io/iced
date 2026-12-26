@@ -44,6 +44,18 @@ pub(crate) fn window_created(_window: &winit::window::Window) {
     ios::observe_theme(_window);
 }
 
+/// The size the render surface covers.
+///
+/// winit's iOS `inner_size` is the safe area, but its `Resized` events and
+/// the Metal layer use the full view bounds.
+pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
+    if cfg!(target_os = "ios") {
+        window.outer_size()
+    } else {
+        window.inner_size()
+    }
+}
+
 /// Whether the target is a mobile platform (Android or iOS).
 ///
 /// Mobile platforms have a single, full-screen window, render surfaces that

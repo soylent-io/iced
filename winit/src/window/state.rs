@@ -60,7 +60,7 @@ where
         let style = program.style(theme.as_ref().unwrap_or(&default_theme));
 
         let viewport = {
-            let physical_size = window.inner_size();
+            let physical_size = crate::platform::surface_size(window);
 
             Viewport::with_physical_size(
                 Size::new(physical_size.width, physical_size.height),

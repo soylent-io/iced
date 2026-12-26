@@ -1,0 +1,107 @@
+# Mobile
+
+This fork of iced runs on iOS. Android follows in the second milestone.
+
+Applications need no mobile-specific code on iOS: the `fn main()` of a desktop
+application is the app's entry point. On mobile, iced renders with wgpu
+(Metal on iOS), presents a single full-screen window, and keeps the
+application running across backgrounding.
+
+## iOS
+
+### Prerequisites
+
+- Xcode (not just the Command Line Tools), with an iOS simulator runtime.
+- The Rust iOS targets:
+
+  ```bash
+  rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+  ```
+
+  The simulator target is `aarch64-apple-ios-sim` on Apple silicon and
+  `x86_64-apple-ios` on Intel Macs.
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
+
+### Check
+
+```bash
+cargo check -p iced --target aarch64-apple-ios-sim
+```
+
+### Build and run an example
+
+The examples `counter`, `todos`, `multitouch`, `scrollable` and `tour` run
+unchanged through the `mobile/demo` host crate, one binary per example:
+
+```bash
+cargo build -p iced_mobile_demo --bin demo-counter --features counter --target aarch64-apple-ios-sim
+```
+
+To run one on the simulator, generate the Xcode project, build it with the
+example in `ICED_EXAMPLE`, then install and launch the app:
+
+```bash
+xcodegen generate --spec mobile/ios/project.yml
+```
+
+```bash
+xcodebuild -project mobile/ios/IcedDemo.xcodeproj -scheme IcedDemo -sdk iphonesimulator -configuration Debug -derivedDataPath target/xcode ICED_EXAMPLE=counter build
+```
+
+```bash
+xcrun simctl boot "iPhone 16"
+```
+
+```bash
+xcrun simctl install booted target/xcode/Build/Products/Debug-iphonesimulator/IcedDemo.app
+```
+
+```bash
+xcrun simctl launch --console booted rs.iced.demo
+```
+
+The build phase (`mobile/ios/build-rust.sh`) runs cargo for the simulator's
+architecture and installs the binary as the app's executable. For a device,
+open `mobile/ios/IcedDemo.xcodeproj` in Xcode, choose a signing team, and run
+on the connected iPhone.
+
+Logs go to the system log:
+
+```bash
+xcrun simctl spawn booted log stream --predicate 'process == "IcedDemo"'
+```
+
+### Lifecycle
+
+- The window is created once iOS has resumed the app.
+- Backgrounding the app sends `window::Event::Suspended` and drops the render
+  surface. The GPU device, caches and application state are kept.
+  Foregrounding recreates the surface and sends `window::Event::Resumed`.
+- Closing the window, or the system destroying it, never exits the app. iOS
+  ends the process.
+- `window::open` after the first window logs a warning and does nothing.
+- A memory warning releases glyph, image and geometry caches. They are
+  rebuilt on the next frame.
+- A lost GPU device is recreated on the next redraw.
+
+### Device checklist
+
+Run on the simulator and, when available, an iPhone. Record the results below.
+
+- [ ] `counter`: the window renders; tapping changes the value.
+- [ ] `counter`: at 5, background and foreground the app; it still shows 5.
+- [ ] `counter`: app-switcher round trip; the app survives.
+- [ ] `counter`: rotate the device; it re-lays out within a frame, keeping
+      its value.
+- [ ] `counter`: Debug → Simulate Memory Warning; it keeps rendering.
+- [ ] `todos`: renders, scrolls, checkboxes toggle.
+- [ ] `multitouch`: one circle per finger.
+- [ ] `scrollable`: touch scrolling works.
+- [ ] `tour`: every page renders.
+
+### Known limitations
+
+- The `tour` example loads `ferris.png` from the example's source directory,
+  which does not exist on the device, so the image page shows no image.
+- Text input, safe-area insets, clipboard, system fonts and the system theme
+  are not wired up on iOS yet.

@@ -21,13 +21,15 @@ Rebase at least every two weeks:
 
 ## Mobile-only files
 
-- `mobile/`: this file.
+- `mobile/`: this file, the `demo` host crate and the iOS XcodeGen project.
+- `docs/mobile.md`
 - `core/src/window/settings/mobile.rs`
 
 ## Hooks in shared files
 
 | File | Hook |
 |---|---|
+| `Cargo.toml` | `mobile/demo` workspace member. |
 | `src/lib.rs` | The x11/wayland `compile_error!` excludes android and ios. |
 | `renderer/Cargo.toml` | `iced_vello_cpu` is a target-specific dependency, absent on android and ios. |
 | `renderer/src/lib.rs` | Renderer selection requires `vello-cpu` *and* a non-mobile target. Convert any new upstream `feature = "vello-cpu"` check the same way. |

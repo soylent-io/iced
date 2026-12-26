@@ -1,0 +1,47 @@
+# XcodeGen spec for running an iced example on iOS; see docs/mobile.md.
+#
+# The app target has no sources: `build-rust.sh` builds the example with cargo
+# and puts the binary in the bundle as its executable.
+name: IcedDemo
+options:
+  bundleIdPrefix: rs.iced
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    ICED_EXAMPLE: counter
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # Build Rust only for the simulator's own architecture
+    ONLY_ACTIVE_ARCH: YES
+targets:
+  IcedDemo:
+    type: application
+    platform: iOS
+    sources: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: rs.iced.demo
+        PRODUCT_NAME: IcedDemo
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: iced
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    postCompileScripts:
+      - name: Build Rust example
+        path: build-rust.sh
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)

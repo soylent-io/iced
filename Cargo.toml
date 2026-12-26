@@ -164,6 +164,7 @@ members = [
     "widget",
     "winit",
     "examples/*",
+    "mobile/demo",
 ]
 
 [workspace.package]

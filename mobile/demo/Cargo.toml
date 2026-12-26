@@ -1,0 +1,73 @@
+[package]
+name = "iced_mobile_demo"
+description = "Runs iced examples on mobile platforms"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# One binary per example, built from the example's own `main.rs`, so the
+# examples stay untouched (see docs/mobile.md). A `#[path]` module cannot call
+# the example's private `main`, and `include!` rejects its `//!` header.
+#
+# Each feature mirrors its example's dependencies, without `debug` and
+# `time-travel`: the F12 devtools have no use on a phone. The examples' tests
+# and benches run in the examples themselves (`test`/`bench = false`).
+
+[features]
+counter = []
+todos = ["iced/tokio", "dep:serde", "dep:serde_json", "dep:uuid", "dep:tokio", "dep:directories", "dep:tracing-subscriber"]
+multitouch = ["iced/canvas", "iced/tokio", "dep:tracing-subscriber", "dep:voronator"]
+scrollable = []
+tour = ["iced/image", "dep:tracing-subscriber", "dep:open"]
+
+[[bin]]
+name = "demo-counter"
+path = "../../examples/counter/src/main.rs"
+test = false
+bench = false
+required-features = ["counter"]
+
+[[bin]]
+name = "demo-todos"
+path = "../../examples/todos/src/main.rs"
+test = false
+bench = false
+required-features = ["todos"]
+
+[[bin]]
+name = "demo-multitouch"
+path = "../../examples/multitouch/src/main.rs"
+test = false
+bench = false
+required-features = ["multitouch"]
+
+[[bin]]
+name = "demo-scrollable"
+path = "../../examples/scrollable/src/main.rs"
+test = false
+bench = false
+required-features = ["scrollable"]
+
+[[bin]]
+name = "demo-tour"
+path = "../../examples/tour/src/main.rs"
+test = false
+bench = false
+required-features = ["tour"]
+
+[dependencies]
+iced.workspace = true
+
+serde = { workspace = true, features = ["derive"], optional = true }
+serde_json = { version = "1.0", optional = true }
+uuid = { version = "1.0", features = ["v4", "fast-rng", "serde"], optional = true }
+tokio = { workspace = true, features = ["fs", "time"], optional = true }
+directories = { version = "6.0", optional = true }
+tracing-subscriber = { version = "0.3", optional = true }
+voronator = { version = "0.2", optional = true }
+open = { version = "5", optional = true }
+
+[lints]
+workspace = true

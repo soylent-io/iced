@@ -1,0 +1,323 @@
+//! Text input shared by the mobile input method bridges.
+//!
+//! This part has no platform code, so that it is tested on the host.
+use crate::core::input_method;
+use crate::core::keyboard::{self, key};
+use crate::core::window;
+use crate::core::{Event, SmolStr};
+
+use std::ops::Range;
+
+/// An edit from the input method, as sent by the platform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Edit {
+    /// Delete `before` and `after` bytes around the selection, then replace
+    /// the selection with `text`, unless it is `None`.
+    Replace {
+        before: usize,
+        after: usize,
+        text: Option<String>,
+    },
+    /// Show a preedit, or hide it if `text` is empty.
+    Preedit {
+        text: String,
+        selection: Range<usize>,
+    },
+    /// Press and release a key.
+    Key(key::Named),
+}
+
+impl Edit {
+    /// Inserts `text`, replacing the selection.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub fn commit(text: String) -> Self {
+        Self::Replace {
+            before: 0,
+            after: 0,
+            text: Some(text),
+        }
+    }
+}
+
+/// The input method of a shell: the events of the platform's edits, waiting
+/// for the event loop.
+#[derive(Debug)]
+pub struct Session {
+    // The window of the input method.
+    window: Option<window::Id>,
+    events: Vec<Event>,
+    composer: Composer,
+    is_dismissed: bool,
+}
+
+impl Session {
+    /// Creates an empty [`Session`].
+    pub const fn new() -> Self {
+        Self {
+            window: None,
+            events: Vec::new(),
+            composer: Composer::new(),
+            is_dismissed: false,
+        }
+    }
+
+    /// Queues the events of an [`Edit`].
+    pub fn edit(&mut self, edit: Edit) {
+        self.composer.edit(edit, &mut self.events);
+    }
+
+    /// Notes that the user dismissed the keyboard.
+    pub fn dismiss(&mut self) {
+        self.is_dismissed = true;
+    }
+
+    /// Whether reports wait for [`Session::drain`].
+    pub fn is_pending(&self) -> bool {
+        !self.events.is_empty() || self.is_dismissed
+    }
+
+    /// Sets the window of the input method.
+    pub fn set_window(&mut self, window: window::Id) {
+        self.window = Some(window);
+    }
+
+    /// Opens or closes the input method when `is_enabled` changes. Returns
+    /// whether it queued an event.
+    pub fn request(&mut self, was_enabled: bool, is_enabled: bool) -> bool {
+        if is_enabled == was_enabled {
+            return false;
+        }
+
+        self.composer.reset();
+
+        self.events.push(Event::InputMethod(if was_enabled {
+            input_method::Event::Closed
+        } else {
+            input_method::Event::Opened
+        }));
+
+        true
+    }
+
+    /// Takes the queued events, and returns their window and whether the
+    /// user dismissed the keyboard.
+    ///
+    /// Reports wait until the input method has a window.
+    pub fn drain(&mut self, events: &mut Vec<(window::Id, Event)>) -> Option<(window::Id, bool)> {
+        let window = self.window?;
+
+        events.extend(self.events.drain(..).map(|event| (window, event)));
+
+        Some((window, std::mem::take(&mut self.is_dismissed)))
+    }
+}
+
+/// Turns [`Edit`]s into iced events.
+#[derive(Debug)]
+pub struct Composer {
+    has_preedit: bool,
+}
+
+impl Composer {
+    /// Creates a [`Composer`] without preedit.
+    pub const fn new() -> Self {
+        Self { has_preedit: false }
+    }
+
+    /// Appends the events of an [`Edit`].
+    pub fn edit(&mut self, edit: Edit, events: &mut Vec<Event>) {
+        match edit {
+            Edit::Replace {
+                before,
+                after,
+                text,
+            } => {
+                self.hide_preedit(events);
+
+                if before > 0 || after > 0 {
+                    events.push(Event::InputMethod(input_method::Event::DeleteSurrounding {
+                        before,
+                        after,
+                    }));
+                }
+
+                if let Some(text) = text {
+                    events.push(Event::InputMethod(input_method::Event::Commit(text)));
+                }
+            }
+            Edit::Preedit { text, selection } => {
+                if text.is_empty() {
+                    self.hide_preedit(events);
+                } else {
+                    self.has_preedit = true;
+                    events.push(Event::InputMethod(input_method::Event::Preedit(
+                        text,
+                        Some(selection),
+                    )));
+                }
+            }
+            Edit::Key(named) => {
+                self.hide_preedit(events);
+
+                let key = keyboard::Key::Named(named);
+                let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
+
+                events.push(Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: key.clone(),
+                    modified_key: key.clone(),
+                    physical_key,
+                    location: keyboard::Location::Standard,
+                    modifiers: keyboard::Modifiers::default(),
+                    text: None::<SmolStr>,
+                    repeat: false,
+                }));
+
+                events.push(Event::Keyboard(keyboard::Event::KeyReleased {
+                    key: key.clone(),
+                    modified_key: key,
+                    physical_key,
+                    location: keyboard::Location::Standard,
+                    modifiers: keyboard::Modifiers::default(),
+                }));
+            }
+        }
+    }
+
+    /// Forgets the preedit, which iced drops when the input method closes.
+    pub fn reset(&mut self) {
+        self.has_preedit = false;
+    }
+
+    fn hide_preedit(&mut self, events: &mut Vec<Event>) {
+        if self.has_preedit {
+            self.has_preedit = false;
+            events.push(Event::InputMethod(input_method::Event::Preedit(
+                String::new(),
+                None,
+            )));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn events(edits: impl IntoIterator<Item = Edit>) -> Vec<Event> {
+        let mut composer = Composer::new();
+        let mut events = Vec::new();
+
+        for edit in edits {
+            composer.edit(edit, &mut events);
+        }
+
+        events
+    }
+
+    fn ime(event: input_method::Event) -> Event {
+        Event::InputMethod(event)
+    }
+
+    #[test]
+    fn session_opens_and_closes() {
+        let mut session = Session::new();
+        let mut events = Vec::new();
+
+        session.edit(Edit::commit("a".to_owned()));
+        session.dismiss();
+        assert!(session.is_pending());
+        assert_eq!(session.drain(&mut events), None, "waits for a window");
+
+        let window = window::Id::unique();
+        session.set_window(window);
+
+        assert!(session.request(false, true));
+        assert!(!session.request(true, true));
+        assert!(session.request(true, false));
+
+        assert_eq!(session.drain(&mut events), Some((window, true)));
+        assert!(!session.is_pending());
+        assert_eq!(
+            events,
+            [
+                (window, ime(input_method::Event::Commit("a".to_owned()))),
+                (window, ime(input_method::Event::Opened)),
+                (window, ime(input_method::Event::Closed)),
+            ]
+        );
+    }
+
+    #[test]
+    fn commit_follows_preedit() {
+        assert_eq!(
+            events([
+                Edit::Preedit {
+                    text: "にほん".to_owned(),
+                    selection: 9..9,
+                },
+                Edit::Replace {
+                    before: 0,
+                    after: 0,
+                    text: Some("日本".to_owned()),
+                },
+            ]),
+            [
+                ime(input_method::Event::Preedit(
+                    "にほん".to_owned(),
+                    Some(9..9)
+                )),
+                ime(input_method::Event::Preedit(String::new(), None)),
+                ime(input_method::Event::Commit("日本".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn replace_deletes_around_selection() {
+        assert_eq!(
+            events([Edit::Replace {
+                before: 3,
+                after: 0,
+                text: Some("the".to_owned()),
+            }]),
+            [
+                ime(input_method::Event::DeleteSurrounding {
+                    before: 3,
+                    after: 0
+                }),
+                ime(input_method::Event::Commit("the".to_owned())),
+            ]
+        );
+
+        assert_eq!(
+            events([Edit::Replace {
+                before: 1,
+                after: 2,
+                text: None,
+            }]),
+            [ime(input_method::Event::DeleteSurrounding {
+                before: 1,
+                after: 2
+            })]
+        );
+    }
+
+    #[test]
+    fn key_presses_and_releases() {
+        let events = events([Edit::Key(key::Named::Enter)]);
+
+        assert!(matches!(
+            &events[..],
+            [
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(key::Named::Enter),
+                    ..
+                }),
+                Event::Keyboard(keyboard::Event::KeyReleased {
+                    key: keyboard::Key::Named(key::Named::Enter),
+                    ..
+                }),
+            ]
+        ));
+    }
+}

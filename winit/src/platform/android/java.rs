@@ -3,8 +3,9 @@
 // Host checks don't load the helper.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
-use super::ime::{self, Edit};
+use super::ime;
 use super::{Event, push};
+use crate::platform::ime::Edit;
 
 use crate::core::window;
 use crate::core::{Padding, theme};

@@ -605,6 +605,13 @@ async fn run_instance<P>(
             .boxed(),
     );
 
+    #[cfg(target_os = "ios")]
+    runtime.run(
+        platform::ios::wakes()
+            .map(|()| Action::Window(runtime::window::Action::RedrawAll))
+            .boxed(),
+    );
+
     'next_event: loop {
         // Empty the queue if possible
         let event = if let Ok(event) = event_receiver.try_recv() {
@@ -1058,6 +1065,9 @@ async fn run_instance<P>(
                             #[cfg(any(target_os = "android", iced_check_android))]
                             platform::android::request_input_method(id, &input_method);
 
+                            #[cfg(target_os = "ios")]
+                            platform::ios::request_input_method(id, &window.raw, &input_method);
+
                             window.request_input_method(input_method);
                             window.update_mouse(mouse_interaction);
 
@@ -1210,26 +1220,44 @@ async fn run_instance<P>(
                             actions = 0;
                         }
 
+                        // The window whose keyboard the user dismissed
                         #[cfg(any(target_os = "android", iced_check_android))]
-                        if let Some(platform::android::Drained {
-                            window: id,
-                            is_dismissed,
-                            insets,
-                        }) = platform::android::drain(&mut events)
-                            && let Some(window) = window_manager.get_mut(id)
-                        {
-                            if let Some(insets) = insets {
-                                window.set_physical_insets(insets);
-                            }
+                        let dismissed = platform::android::drain(&mut events).and_then(
+                            |platform::android::Drained {
+                                 window: id,
+                                 is_dismissed,
+                                 insets,
+                             }| {
+                                if let Some(insets) = insets
+                                    && let Some(window) = window_manager.get_mut(id)
+                                {
+                                    window.set_physical_insets(insets);
+                                }
 
-                            // The user dismissed the keyboard: unfocus the field.
-                            if is_dismissed && let Some(ui) = user_interfaces.get_mut(&id) {
-                                ui.operate(
-                                    &window.renderer,
-                                    &mut operation::focusable::unfocus::<()>(),
-                                );
-                                window.raw.request_redraw();
-                            }
+                                is_dismissed.then_some(id)
+                            },
+                        );
+
+                        #[cfg(target_os = "ios")]
+                        let dismissed = platform::ios::drain(&mut events);
+
+                        #[cfg(not(any(
+                            target_os = "android",
+                            target_os = "ios",
+                            iced_check_android
+                        )))]
+                        let dismissed = None;
+
+                        // Unfocus the field of a dismissed keyboard.
+                        if let Some(id) = dismissed
+                            && let Some(window) = window_manager.get_mut(id)
+                            && let Some(ui) = user_interfaces.get_mut(&id)
+                        {
+                            ui.operate(
+                                &window.renderer,
+                                &mut operation::focusable::unfocus::<()>(),
+                            );
+                            window.raw.request_redraw();
                         }
 
                         // After platform reports and scale factor changes.

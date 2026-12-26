@@ -54,21 +54,27 @@ objc2-foundation.workspace = true
 objc2-foundation.features = [
     "block2",
     "NSArray",
+    "NSAttributedString",
     "NSDictionary",
     "NSNotification",
+    "NSObjCRuntime",
     "NSOperation",
+    "NSRange",
     "NSString",
     "NSValue",
 ]
 objc2-ui-kit.workspace = true
 objc2-ui-kit.features = [
     "objc2-core-foundation",
+    "NSText",
     "UIApplication",
     "UIGeometry",
     "UIInterface",
     "UIPasteboard",
     "UIResponder",
     "UIScreen",
+    "UITextInput",
+    "UITextInputTraits",
     "UITrait",
     "UITraitCollection",
     "UIView",

@@ -22,15 +22,15 @@ pub use shell::*;
 // Host checks don't load the helper.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod shell {
-    use super::ime::{self, Composer, Edit};
+    use super::ime;
     use super::java;
 
     use crate::core::clipboard;
-    use crate::core::input_method;
     use crate::core::theme;
     use crate::core::window;
     use crate::core::{self, InputMethod};
     use crate::futures::futures::channel::mpsc;
+    use crate::platform::ime::{Edit, Session};
 
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -65,17 +65,13 @@ mod shell {
     }
 
     struct State {
-        // The window of the input method.
-        window: Option<window::Id>,
-        events: Vec<core::Event>,
-        is_dismissed: bool,
+        session: Session,
         // The latest insets, and the window `drain` gave them to.
         insets: Option<window::Insets>,
         insets_window: Option<window::Id>,
         signals: Option<mpsc::UnboundedSender<Signal>>,
         is_woken: bool,
-        composer: Composer,
-        // Edits waiting in `events`.
+        // Edits waiting in `session`.
         queued: u64,
         // Edits taken by `drain`. `IcedHelper` ignores iced's state until
         // it has applied all the edits it sent.
@@ -85,14 +81,11 @@ mod shell {
     }
 
     static STATE: Mutex<State> = Mutex::new(State {
-        window: None,
-        events: Vec::new(),
-        is_dismissed: false,
+        session: Session::new(),
         insets: None,
         insets_window: None,
         signals: None,
         is_woken: false,
-        composer: Composer::new(),
         queued: 0,
         applied: 0,
         sent: None,
@@ -124,16 +117,12 @@ mod shell {
 
         match event {
             Event::Edit(edit) => {
-                let State {
-                    composer, events, ..
-                } = &mut *state;
-
-                composer.edit(edit, events);
+                state.session.edit(edit);
                 state.queued += 1;
                 state.wake();
             }
             Event::Dismissed => {
-                state.is_dismissed = true;
+                state.session.dismiss();
                 state.wake();
             }
             Event::Insets(insets) => {
@@ -190,10 +179,7 @@ mod shell {
         state.signals = Some(sender);
         state.is_woken = false;
 
-        if !state.events.is_empty()
-            || state.is_dismissed
-            || (state.insets.is_some() && state.insets_window.is_none())
-        {
+        if state.session.is_pending() || (state.insets.is_some() && state.insets_window.is_none()) {
             state.wake();
         }
 
@@ -205,7 +191,7 @@ mod shell {
         let mut state = state();
         let applied = state.applied;
 
-        state.window = Some(window);
+        state.session.set_window(window);
 
         let was_enabled = match &state.sent {
             Some((sent, sent_applied)) if sent == input_method && *sent_applied == applied => {
@@ -215,15 +201,10 @@ mod shell {
             None => false,
         };
 
-        if input_method.is_enabled() != was_enabled {
-            state.composer.reset();
-
-            state.events.push(core::Event::InputMethod(if was_enabled {
-                input_method::Event::Closed
-            } else {
-                input_method::Event::Opened
-            }));
-
+        if state
+            .session
+            .request(was_enabled, input_method.is_enabled())
+        {
             state.wake();
         }
 
@@ -241,16 +222,14 @@ mod shell {
 
         state.is_woken = false;
 
-        let window = state.window?;
-
-        events.extend(state.events.drain(..).map(|event| (window, event)));
+        let (window, is_dismissed) = state.session.drain(events)?;
         state.applied += std::mem::take(&mut state.queued);
 
         let is_new = state.insets_window.replace(window) != Some(window);
 
         Some(Drained {
             window,
-            is_dismissed: std::mem::take(&mut state.is_dismissed),
+            is_dismissed,
             insets: state.insets.filter(|_| is_new),
         })
     }

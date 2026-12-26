@@ -1,30 +1,10 @@
 //! Text input between iced and the Android input method.
 //!
 //! This part has no JNI, so that it is tested on the host.
-use crate::core::input_method::{self, InputMethod, Purpose};
-use crate::core::keyboard::{self, key};
-use crate::core::{Event, SmolStr};
+use crate::core::input_method::{InputMethod, Purpose};
+use crate::core::keyboard::key;
 
 use std::ops::Range;
-
-/// An edit from the input method, as sent by `IcedHelper`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Edit {
-    /// Delete `before` and `after` bytes around the selection, then replace
-    /// the selection with `text`, unless it is `None`.
-    Replace {
-        before: usize,
-        after: usize,
-        text: Option<String>,
-    },
-    /// Show a preedit, or hide it if `text` is empty.
-    Preedit {
-        text: String,
-        selection: Range<usize>,
-    },
-    /// Press and release a key.
-    Key(key::Named),
-}
 
 /// The key of an Android key code (`KeyEvent.KEYCODE_*`) that an input
 /// method sends.
@@ -41,93 +21,6 @@ pub fn key(code: i32) -> Option<key::Named> {
         123 => key::Named::End,
         _ => return None,
     })
-}
-
-/// Turns [`Edit`]s into iced events.
-#[derive(Debug)]
-pub struct Composer {
-    has_preedit: bool,
-}
-
-impl Composer {
-    /// Creates a [`Composer`] without preedit.
-    pub const fn new() -> Self {
-        Self { has_preedit: false }
-    }
-
-    /// Appends the events of an [`Edit`].
-    pub fn edit(&mut self, edit: Edit, events: &mut Vec<Event>) {
-        match edit {
-            Edit::Replace {
-                before,
-                after,
-                text,
-            } => {
-                self.hide_preedit(events);
-
-                if before > 0 || after > 0 {
-                    events.push(Event::InputMethod(input_method::Event::DeleteSurrounding {
-                        before,
-                        after,
-                    }));
-                }
-
-                if let Some(text) = text {
-                    events.push(Event::InputMethod(input_method::Event::Commit(text)));
-                }
-            }
-            Edit::Preedit { text, selection } => {
-                if text.is_empty() {
-                    self.hide_preedit(events);
-                } else {
-                    self.has_preedit = true;
-                    events.push(Event::InputMethod(input_method::Event::Preedit(
-                        text,
-                        Some(selection),
-                    )));
-                }
-            }
-            Edit::Key(named) => {
-                self.hide_preedit(events);
-
-                let key = keyboard::Key::Named(named);
-                let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
-
-                events.push(Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: key.clone(),
-                    modified_key: key.clone(),
-                    physical_key,
-                    location: keyboard::Location::Standard,
-                    modifiers: keyboard::Modifiers::default(),
-                    text: None::<SmolStr>,
-                    repeat: false,
-                }));
-
-                events.push(Event::Keyboard(keyboard::Event::KeyReleased {
-                    key: key.clone(),
-                    modified_key: key,
-                    physical_key,
-                    location: keyboard::Location::Standard,
-                    modifiers: keyboard::Modifiers::default(),
-                }));
-            }
-        }
-    }
-
-    /// Forgets the preedit, which iced drops when the input method closes.
-    pub fn reset(&mut self) {
-        self.has_preedit = false;
-    }
-
-    fn hide_preedit(&mut self, events: &mut Vec<Event>) {
-        if self.has_preedit {
-            self.has_preedit = false;
-            events.push(Event::InputMethod(input_method::Event::Preedit(
-                String::new(),
-                None,
-            )));
-        }
-    }
 }
 
 /// The state of `IcedHelper.update`.
@@ -239,96 +132,8 @@ fn utf16_offset(text: &str, offset: usize) -> i32 {
 mod tests {
     use super::*;
 
+    use crate::core::input_method;
     use crate::core::{Point, Rectangle};
-
-    fn events(edits: impl IntoIterator<Item = Edit>) -> Vec<Event> {
-        let mut composer = Composer::new();
-        let mut events = Vec::new();
-
-        for edit in edits {
-            composer.edit(edit, &mut events);
-        }
-
-        events
-    }
-
-    fn ime(event: input_method::Event) -> Event {
-        Event::InputMethod(event)
-    }
-
-    #[test]
-    fn commit_follows_preedit() {
-        assert_eq!(
-            events([
-                Edit::Preedit {
-                    text: "にほん".to_owned(),
-                    selection: 9..9,
-                },
-                Edit::Replace {
-                    before: 0,
-                    after: 0,
-                    text: Some("日本".to_owned()),
-                },
-            ]),
-            [
-                ime(input_method::Event::Preedit(
-                    "にほん".to_owned(),
-                    Some(9..9)
-                )),
-                ime(input_method::Event::Preedit(String::new(), None)),
-                ime(input_method::Event::Commit("日本".to_owned())),
-            ]
-        );
-    }
-
-    #[test]
-    fn replace_deletes_around_selection() {
-        assert_eq!(
-            events([Edit::Replace {
-                before: 3,
-                after: 0,
-                text: Some("the".to_owned()),
-            }]),
-            [
-                ime(input_method::Event::DeleteSurrounding {
-                    before: 3,
-                    after: 0
-                }),
-                ime(input_method::Event::Commit("the".to_owned())),
-            ]
-        );
-
-        assert_eq!(
-            events([Edit::Replace {
-                before: 1,
-                after: 2,
-                text: None,
-            }]),
-            [ime(input_method::Event::DeleteSurrounding {
-                before: 1,
-                after: 2
-            })]
-        );
-    }
-
-    #[test]
-    fn key_presses_and_releases() {
-        let events = events([Edit::Key(key(66).expect("Enter"))]);
-
-        assert!(matches!(
-            &events[..],
-            [
-                Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(key::Named::Enter),
-                    ..
-                }),
-                Event::Keyboard(keyboard::Event::KeyReleased {
-                    key: keyboard::Key::Named(key::Named::Enter),
-                    ..
-                }),
-            ]
-        ));
-    }
 
     #[test]
     fn request_converts_selection_to_utf16() {

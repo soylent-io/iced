@@ -452,7 +452,7 @@ where
 
     fn enable_ime(&mut self, cursor: Rectangle, purpose: input_method::Purpose) {
         // The platform drives the input method.
-        if cfg!(any(target_os = "android", iced_check_android)) {
+        if crate::platform::IS_MOBILE || cfg!(iced_check_android) {
             return;
         }
 

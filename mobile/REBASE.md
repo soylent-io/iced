@@ -37,7 +37,7 @@ Rebase at least every two weeks:
 | `renderer/src/fallback.rs` | `Compositor::is_lost` forwarding. |
 | `graphics/src/compositor.rs` | `Compositor::is_lost`, `false` by default. |
 | `wgpu/src/window/compositor.rs` | Third device-limits attempt with `adapter.limits()`, device-lost flag, `lose_device` test hook. |
-| `winit/Cargo.toml` | `arboard` is absent on android and ios. |
+| `winit/Cargo.toml` | `arboard` is absent on android and ios; winit's `android-native-activity` on android. |
 | `winit/src/clipboard.rs` | The unavailable stub also serves android and ios. |
 | `winit/src/conversion.rs` | Key text and key-without-modifiers arms treat android and ios like wasm. |
 | `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |

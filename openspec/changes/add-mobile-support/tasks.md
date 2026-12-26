@@ -80,7 +80,7 @@ Build hosts:
 
 ## 9. Build for Android
 
-- [ ] 9.1 Use `soylent-io/winit` `iced-mobile` (create it as in 2.3 if M1 didn't need it), and add the target-specific `android-native-activity` feature in `winit/Cargo.toml`. Verify that `cargo tree -p iced_winit --target aarch64-linux-android -i android-activity` shows `native-activity`, and that the desktop `cargo tree` is unchanged.
+- [x] 9.1 Add the target-specific `android-native-activity` feature on the current winit dependency in `winit/Cargo.toml`. The `soylent-io/winit` fork is created at the first winit patch (2.3 or 11.2). Verify that `cargo tree -p iced_winit --target aarch64-linux-android -i android-activity` shows `native-activity`, and that the desktop `cargo tree` is unchanged.
 - [ ] 9.2 Verify `cargo check -p iced` passes for `aarch64-linux-android` and `x86_64-linux-android` with default features, fixing any Android-only cfg gaps that M1's gates missed.
 
 ## 10. Android entry and packaging

@@ -182,15 +182,13 @@ where
 
     impl<Message> winit::application::ApplicationHandler<Action<Message>> for Runner<Message> {
         fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
-            #[cfg(target_os = "android")]
-            let android_theme = platform::android::resumed(event_loop);
+            let platform_theme = platform::resumed(event_loop);
 
             if let Some(sender) = self.system_theme.take() {
                 let theme = event_loop.system_theme().map(conversion::theme_mode);
 
-                // winit has no theme on Android.
-                #[cfg(target_os = "android")]
-                let theme = theme.or(android_theme);
+                // winit has no theme on Android and iOS.
+                let theme = theme.or(platform_theme);
 
                 let _ = sender.send(theme.unwrap_or_default());
             }
@@ -422,6 +420,8 @@ where
                                     };
                                 }
 
+                                platform::window_created(&window);
+
                                 self.process_event(
                                     event_loop,
                                     Event::WindowCreated {
@@ -585,6 +585,13 @@ async fn run_instance<P>(
                     Action::System(system::Action::NotifyTheme(mode))
                 }
             })
+            .boxed(),
+    );
+
+    #[cfg(target_os = "ios")]
+    runtime.run(
+        platform::ios::themes()
+            .map(|mode| Action::System(system::Action::NotifyTheme(mode)))
             .boxed(),
     );
 

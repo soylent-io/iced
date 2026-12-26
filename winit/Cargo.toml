@@ -46,11 +46,21 @@ arboard.workspace = true
 winit = { workspace = true, features = ["android-native-activity"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+block2.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true
-objc2-foundation.features = ["NSString"]
+objc2-foundation.features = ["NSArray", "NSString"]
 objc2-ui-kit.workspace = true
-objc2-ui-kit.features = ["UIPasteboard"]
+objc2-ui-kit.features = [
+    "UIApplication",
+    "UIInterface",
+    "UIPasteboard",
+    "UIResponder",
+    "UIScreen",
+    "UITrait",
+    "UITraitCollection",
+    "UIViewController",
+]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys.workspace = true

@@ -22,6 +22,28 @@ pub(crate) fn configure_event_loop<T>(
     Ok(())
 }
 
+/// Runs when the event loop resumes.
+///
+/// Returns the system theme, where winit doesn't know it.
+pub(crate) fn resumed(
+    _event_loop: &winit::event_loop::ActiveEventLoop,
+) -> Option<crate::core::theme::Mode> {
+    #[cfg(target_os = "android")]
+    return android::resumed(_event_loop);
+
+    #[cfg(target_os = "ios")]
+    return ios::resumed();
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    None
+}
+
+/// Runs when the shell creates a window.
+pub(crate) fn window_created(_window: &winit::window::Window) {
+    #[cfg(target_os = "ios")]
+    ios::observe_theme(_window);
+}
+
 /// Whether the target is a mobile platform (Android or iOS).
 ///
 /// Mobile platforms have a single, full-screen window, render surfaces that

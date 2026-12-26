@@ -526,6 +526,47 @@ pub mod window;
 #[cfg(feature = "advanced")]
 pub mod advanced;
 
+#[cfg(target_os = "android")]
+pub mod android {
+    //! Run iced applications on Android.
+    //!
+    //! See [`android_main!`](crate::android_main).
+    pub use iced_winit::android::{AndroidApp, Report, set_app};
+}
+
+/// Defines the Android entry point, which runs the given `main` function.
+///
+/// The function may return [`Result`] or `()`. On other platforms, the macro
+/// expands to nothing.
+///
+/// ```no_run
+/// use iced::widget::{Widget, text};
+///
+/// pub fn main() -> iced::Result {
+///     iced::run(update, view)
+/// }
+///
+/// iced::android_main!(main);
+///
+/// fn update(_state: &mut (), _message: ()) {}
+///
+/// fn view(_state: &()) -> impl Widget<()> {
+///     text("Hello, Android!")
+/// }
+/// ```
+#[macro_export]
+macro_rules! android_main {
+    ($main:path) => {
+        #[cfg(target_os = "android")]
+        #[allow(unsafe_code)]
+        #[unsafe(no_mangle)]
+        fn android_main(app: $crate::android::AndroidApp) {
+            $crate::android::set_app(app);
+            $crate::android::Report::report($main());
+        }
+    };
+}
+
 pub use crate::core::alignment;
 pub use crate::core::animation;
 pub use crate::core::border;

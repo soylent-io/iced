@@ -34,6 +34,9 @@ mod platform;
 mod proxy;
 mod window;
 
+#[cfg(target_os = "android")]
+pub use platform::android;
+
 pub use clipboard::Clipboard;
 pub use error::Error;
 pub use proxy::Proxy;
@@ -79,9 +82,10 @@ where
     let settings = program.settings();
     let window_settings = program.window();
 
-    let event_loop = EventLoop::with_user_event()
-        .build()
-        .expect("Create event loop");
+    let mut event_loop = EventLoop::with_user_event();
+    platform::configure_event_loop(&mut event_loop)?;
+
+    let event_loop = event_loop.build().expect("Create event loop");
 
     let backend_settings = backend::Settings::from(&settings);
     let renderer_settings = renderer::Settings::from(&settings);

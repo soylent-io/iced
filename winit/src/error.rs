@@ -15,6 +15,11 @@ pub enum Error {
     /// The application graphics context could not be created.
     #[error("the application graphics context could not be created")]
     GraphicsCreationFailed(backend::Error),
+
+    /// The Android app was not set; see `iced::android_main!`.
+    #[cfg(target_os = "android")]
+    #[error("the Android app was not set; use `iced::android_main!`")]
+    MissingAndroidApp,
 }
 
 impl From<backend::Error> for Error {

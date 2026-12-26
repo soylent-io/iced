@@ -14,6 +14,8 @@ Rebase at least every two weeks:
 3. Check the mobile targets on acola-builder-macos:
    `acola acola-builder-macos -- cargo check -p iced --target <target>` for
    `x86_64-apple-ios`, `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+   Check `aarch64-linux-android` and `x86_64-linux-android` wherever the
+   Android targets are installed.
 4. Check desktop on acola-builder-linux: `cargo test --workspace` and
    `cargo lint`.
 5. Update this file if a hook moved, grew or was added.
@@ -21,7 +23,8 @@ Rebase at least every two weeks:
 
 ## Mobile-only files
 
-- `mobile/`: this file, the `demo` host crate and the iOS XcodeGen project.
+- `mobile/`: this file, the `demo` host crate, the iOS XcodeGen project and
+  the Android Gradle project.
 - `docs/mobile.md`
 - `winit/src/platform/`: lifecycle and, later, IME, insets and services.
 - `core/src/window/settings/mobile.rs`
@@ -31,7 +34,8 @@ Rebase at least every two weeks:
 | File | Hook |
 |---|---|
 | `Cargo.toml` | `mobile/demo` workspace member. |
-| `src/lib.rs` | The x11/wayland `compile_error!` excludes android and ios. |
+| `src/lib.rs` | The x11/wayland `compile_error!` excludes android and ios; the `android` module and `android_main!`. |
+| `src/error.rs`, `winit/src/error.rs` | `Error::MissingAndroidApp`. |
 | `renderer/Cargo.toml` | `iced_vello_cpu` is a target-specific dependency, absent on android and ios. |
 | `renderer/src/lib.rs` | Renderer selection requires `vello-cpu` *and* a non-mobile target. Convert any new upstream `feature = "vello-cpu"` check the same way. |
 | `renderer/src/fallback.rs` | `Compositor::is_lost` forwarding. |
@@ -43,4 +47,4 @@ Rebase at least every two weeks:
 | `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |
 | `core/src/window/event.rs` | `Event::Suspended` and `Event::Resumed`. |
 | `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. |
-| `winit/src/lib.rs` | `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. |
+| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. |

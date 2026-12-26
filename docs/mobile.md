@@ -1,11 +1,12 @@
 # Mobile
 
-This fork of iced runs on iOS. Android follows in the second milestone.
+This fork of iced runs on iOS and Android.
 
 Applications need no mobile-specific code on iOS: the `fn main()` of a desktop
-application is the app's entry point. On mobile, iced renders with wgpu
-(Metal on iOS), presents a single full-screen window, and keeps the
-application running across backgrounding.
+application is the app's entry point. Android needs one line, the
+`android_main!` entry point. On mobile, iced renders with wgpu (Metal on iOS,
+Vulkan or OpenGL ES on Android), presents a single full-screen window, and
+keeps the application running across backgrounding.
 
 ## iOS
 
@@ -105,3 +106,88 @@ Run on the simulator and, when available, an iPhone. Record the results below.
   which does not exist on the device, so the image page shows no image.
 - Text input, safe-area insets, clipboard, system fonts and the system theme
   are not wired up on iOS yet.
+
+## Android
+
+### Prerequisites
+
+- The Android SDK with build-tools and platform 35, and `ANDROID_HOME` set.
+- The NDK r27 or newer, with `ANDROID_NDK_HOME` set.
+- The Rust Android targets:
+
+  ```bash
+  rustup target add aarch64-linux-android x86_64-linux-android
+  ```
+
+- [cargo-ndk](https://github.com/bbqsrc/cargo-ndk): `cargo install cargo-ndk`.
+- Gradle 8.9 or newer, or a wrapper made once with `gradle wrapper` in
+  `mobile/android`.
+- For the emulator, an x86_64 (or arm64 on Apple silicon) system image of
+  API 34.
+
+### Entry point
+
+The application's library is a `cdylib` whose `android_main` runs the usual
+`main`:
+
+```rust
+fn main() -> iced::Result {
+    iced::run(update, view)
+}
+
+iced::android_main!(main);
+```
+
+The macro expands to nothing on other platforms, so the same crate still
+builds for desktop.
+
+### Check
+
+```bash
+cargo check -p iced --target aarch64-linux-android
+```
+
+### Build and run an example
+
+The `mobile/demo` library wraps the example picked by its feature.
+`mobile/android/build.sh` builds it with cargo-ndk and installs the app on
+the connected device or emulator:
+
+```bash
+./mobile/android/build.sh counter
+```
+
+```bash
+adb shell am start -n rs.iced.demo/android.app.NativeActivity
+```
+
+Logs go to logcat:
+
+```bash
+adb logcat --pid "$(adb shell pidof rs.iced.demo)"
+```
+
+### Lifecycle
+
+- The manifest declares `configChanges` for rotation, dark mode, font scale
+  and the like, so they arrive as configuration changes instead of
+  re-creating the activity.
+- Home sends `window::Event::Suspended` and drops the surface, as on iOS;
+  reopening the app recreates it.
+- Low memory (`onLowMemory`) releases the caches, as a memory warning does
+  on iOS.
+- Back press followed by a relaunch: not measured yet (task 11.2).
+
+### Device checklist
+
+Run on the emulator and, when available, a physical device. Record the
+results below.
+
+- [ ] `counter`: the window renders; tapping changes the value.
+- [ ] `counter`: at 5, Home and reopen; it still shows 5, with the same PID
+      (`adb shell pidof rs.iced.demo`).
+- [ ] `counter`: rotate and toggle dark mode; it keeps its value.
+- [ ] `counter`: Back, then relaunch from the launcher; it starts.
+- [ ] `counter`: `adb shell am send-trim-memory rs.iced.demo RUNNING_CRITICAL`;
+      it keeps rendering.
+- [ ] `todos`, `multitouch`, `scrollable`, `tour`: as on iOS.

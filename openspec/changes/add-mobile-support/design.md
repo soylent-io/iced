@@ -127,8 +127,9 @@ Android:
 
 - `iced::android_main!(main)` expands to
   `#[unsafe(no_mangle)] fn android_main(app: iced::android::AndroidApp)`.
-- The generated function stores `app` in a `OnceLock`
-  (`iced_winit::platform::android::set_app`) and calls `main()`.
+- The generated function stores `app` (`iced_winit::android::set_app`) and
+  calls `main()`. A relaunched activity in the same process calls it again,
+  replacing the stored `app`.
 - `iced_winit::run` reads the stored `app` and passes it to
   `EventLoopBuilderExtAndroid::with_android_app`.
 - If the `app` is missing, `run` returns a new
@@ -335,8 +336,16 @@ Host crate:
 - One host crate, `mobile/demo`. It has `[lib] crate-type = ["cdylib"]` for
   Android and `[[bin]]` for iOS.
 - A cargo feature per example (`counter`, `todos`, `multitouch`,
-  `scrollable`, `tour`) pulls in that example's `main.rs` with
-  `#[path = "../../examples/<ex>/src/main.rs"] mod app;`.
+  `scrollable`, `tour`) picks the example.
+- A `#[path]` module cannot call the example's private `main`, and
+  `include!` rejects its `//!` header. So:
+  - iOS: one `[[bin]]` per example (`demo-<ex>`), whose `path` is the
+    example's `main.rs`.
+  - Android: the build script copies the enabled example's `main.rs` to
+    `OUT_DIR` with `pub fn main`, the `//!` header as plain comments, and
+    relative `include_*!` paths made absolute. The library `include!`s it
+    in a module and calls `iced::android_main!(<ex>::main)`. Exactly one
+    example feature may be enabled for Android.
 - The examples stay untouched.
 
 Android:
@@ -344,7 +353,7 @@ Android:
 - `mobile/android/`: a minimal Gradle project (no Java sources) with the
   manifest from D5.
 - `mobile/android/build.sh <example>` runs
-  `cargo ndk -t arm64-v8a -t x86_64 -o app/src/main/jniLibs build -p iced_mobile_demo --features <example>`,
+  `cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o app/src/main/jniLibs build -p iced_mobile_demo --lib --features <example>`,
   then `./gradlew installDebug`.
 
 iOS:

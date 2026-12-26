@@ -14,6 +14,14 @@ publish = false
 # Each feature mirrors its example's dependencies, without `debug` and
 # `time-travel`: the F12 devtools have no use on a phone. The examples' tests
 # and benches run in the examples themselves (`test`/`bench = false`).
+#
+# Android loads the `cdylib` instead (see `build.rs`).
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+bench = false
+doc = false
 
 [features]
 counter = []

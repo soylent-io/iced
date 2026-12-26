@@ -5,6 +5,20 @@ use crate::Control;
 
 use std::collections::VecDeque;
 
+#[cfg(target_os = "android")]
+pub mod android;
+
+#[cfg(target_os = "android")]
+pub use android::configure_event_loop;
+
+/// Prepares the event loop for the platform.
+#[cfg(not(target_os = "android"))]
+pub fn configure_event_loop<T>(
+    _builder: &mut winit::event_loop::EventLoopBuilder<T>,
+) -> Result<(), crate::Error> {
+    Ok(())
+}
+
 /// Whether the target is a mobile platform (Android or iOS).
 ///
 /// Mobile platforms have a single, full-screen window, render surfaces that

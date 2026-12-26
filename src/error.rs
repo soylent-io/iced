@@ -16,6 +16,11 @@ pub enum Error {
     /// The application graphics context could not be created.
     #[error("the application graphics context could not be created")]
     GraphicsCreationFailed(backend::Error),
+
+    /// The Android app was not set; see [`android_main!`](crate::android_main).
+    #[cfg(target_os = "android")]
+    #[error("the Android app was not set; use `iced::android_main!`")]
+    MissingAndroidApp,
 }
 
 impl From<shell::Error> for Error {
@@ -26,6 +31,8 @@ impl From<shell::Error> for Error {
                 Error::WindowCreationFailed(Box::new(error))
             }
             shell::Error::GraphicsCreationFailed(error) => Error::GraphicsCreationFailed(error),
+            #[cfg(target_os = "android")]
+            shell::Error::MissingAndroidApp => Error::MissingAndroidApp,
         }
     }
 }

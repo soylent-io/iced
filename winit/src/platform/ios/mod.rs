@@ -16,6 +16,8 @@ pub use theme::*;
 // Desktop builds only test it.
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod ime;
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod keys;
 
 #[cfg(target_os = "ios")]
 mod text_input;

@@ -1,10 +1,10 @@
 //! Text input shared by the mobile input method bridges.
 //!
 //! This part has no platform code, so that it is tested on the host.
+use crate::core::Event;
 use crate::core::input_method;
 use crate::core::keyboard::{self, key};
 use crate::core::window;
-use crate::core::{Event, SmolStr};
 
 use std::ops::Range;
 
@@ -27,6 +27,9 @@ pub enum Edit {
     },
     /// Press and release a key.
     Key(key::Named),
+    /// A key event of a hardware keyboard. Only iOS sends it.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    Keyboard(keyboard::Event),
 }
 
 impl Edit {
@@ -161,26 +164,19 @@ impl Composer {
             Edit::Key(named) => {
                 self.hide_preedit(events);
 
-                let key = keyboard::Key::Named(named);
-                let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
-
-                events.push(Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: key.clone(),
-                    modified_key: key.clone(),
-                    physical_key,
-                    location: keyboard::Location::Standard,
+                let press = Press {
+                    key: keyboard::Key::Named(named),
+                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
                     modifiers: keyboard::Modifiers::default(),
-                    text: None::<SmolStr>,
-                    repeat: false,
-                }));
+                };
 
-                events.push(Event::Keyboard(keyboard::Event::KeyReleased {
-                    key: key.clone(),
-                    modified_key: key,
-                    physical_key,
-                    location: keyboard::Location::Standard,
-                    modifiers: keyboard::Modifiers::default(),
-                }));
+                events.push(Event::Keyboard(press.pressed()));
+                events.push(Event::Keyboard(press.released()));
+            }
+            Edit::Keyboard(event) => {
+                self.hide_preedit(events);
+
+                events.push(Event::Keyboard(event));
             }
         }
     }
@@ -197,6 +193,40 @@ impl Composer {
                 String::new(),
                 None,
             )));
+        }
+    }
+}
+
+/// A key, as the platform presses it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Press {
+    pub key: keyboard::Key,
+    pub physical_key: key::Physical,
+    pub modifiers: keyboard::Modifiers,
+}
+
+impl Press {
+    /// The event of pressing the key.
+    pub fn pressed(&self) -> keyboard::Event {
+        keyboard::Event::KeyPressed {
+            key: self.key.clone(),
+            modified_key: self.key.clone(),
+            physical_key: self.physical_key,
+            location: keyboard::Location::Standard,
+            modifiers: self.modifiers,
+            text: None,
+            repeat: false,
+        }
+    }
+
+    /// The event of releasing the key.
+    pub fn released(&self) -> keyboard::Event {
+        keyboard::Event::KeyReleased {
+            key: self.key.clone(),
+            modified_key: self.key.clone(),
+            physical_key: self.physical_key,
+            location: keyboard::Location::Standard,
+            modifiers: self.modifiers,
         }
     }
 }

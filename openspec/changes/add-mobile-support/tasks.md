@@ -59,6 +59,7 @@ Build hosts:
 - [ ] 5.3 Add iOS step 2: full `UITextInput` positions and ranges backed by `surrounding`. Verify that autocorrect and suggestion replacement work on the simulator, and that a caret moved by tap is reflected in the next autocorrect.
   - Done: the view's `Document` holds iced's surrounding text with the marked text spliced in; `replaceRange:withText:` becomes `DeleteSurrounding` plus `Commit`; UIKit caret moves outside the marked text are dropped, as on Android (core has no select event); iced's caret and text changes reach UIKit through the input delegate. Host tests of the model. Pending: the simulator checks, which need Xcode on acola-builder-macos.
 - [ ] 5.4 Handle keyboard dismissal by the user, which unfocuses the field, and the iPad hardware keyboard (Cmd+V). Verify both scenarios from the mobile-text-input spec on the simulator.
+  - Done: the view's `resignFirstResponder` reports a dismissal by the user, which unfocuses the field (since 5.2); hardware keys that UIKit's text input ignores (arrows, Home/End, Page Up/Down, Delete, Escape, Tab, F1–F12, and any key with Cmd or Ctrl, Cmd as iced's command modifier) become iced key presses, and the view implements no `paste:`, so Cmd+V reaches iced. Host tests of the key mapping. Pending: the simulator checks, which need Xcode on acola-builder-macos; held keys don't repeat, as UIKit sends no repeats to `pressesBegan`.
 
 ## 6. Safe area
 

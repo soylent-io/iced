@@ -2,11 +2,15 @@
 //! through `UITextInput`.
 #![allow(unsafe_code)]
 use super::ime::{Change, Document};
+use super::keys;
 use super::text_input;
 
 use crate::core::Rectangle;
 use crate::core::input_method::{Purpose, Surrounding};
+use crate::core::keyboard;
+use crate::platform::ime::Edit;
 
+use objc2::Message;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -15,14 +19,14 @@ use objc2::{
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
     NSArray, NSAttributedStringKey, NSComparisonResult, NSDictionary, NSInteger, NSNotFound,
-    NSRange, NSString,
+    NSRange, NSSet, NSString,
 };
 use objc2_ui_kit::{
-    NSWritingDirection, UIKeyInput, UIKeyboardType, UIResponder, UIReturnKeyType,
-    UITextAutocapitalizationType, UITextAutocorrectionType, UITextInlinePredictionType,
-    UITextInput, UITextInputDelegate, UITextInputStringTokenizer, UITextInputTokenizer,
-    UITextInputTraits, UITextLayoutDirection, UITextPosition, UITextRange, UITextSelectionRect,
-    UITextSmartDashesType, UITextSmartInsertDeleteType, UITextSmartQuotesType,
+    NSWritingDirection, UIKey, UIKeyInput, UIKeyboardType, UIPress, UIPressesEvent, UIResponder,
+    UIReturnKeyType, UITextAutocapitalizationType, UITextAutocorrectionType,
+    UITextInlinePredictionType, UITextInput, UITextInputDelegate, UITextInputStringTokenizer,
+    UITextInputTokenizer, UITextInputTraits, UITextLayoutDirection, UITextPosition, UITextRange,
+    UITextSelectionRect, UITextSmartDashesType, UITextSmartInsertDeleteType, UITextSmartQuotesType,
     UITextSpellCheckingType, UITextStorageDirection, UIView, UIViewAutoresizing,
 };
 
@@ -111,6 +115,8 @@ pub struct Ivars {
     cursor: Cell<Rectangle>,
     input_delegate: RefCell<Option<Weak<ProtocolObject<dyn UITextInputDelegate>>>>,
     tokenizer: OnceCell<Retained<UITextInputStringTokenizer>>,
+    // The releases of the hardware keys iced took, by HID usage.
+    presses: RefCell<Vec<(isize, keyboard::Event)>>,
 }
 
 define_class!(
@@ -137,6 +143,30 @@ define_class!(
             }
 
             is_resigned
+        }
+
+        #[unsafe(method(pressesBegan:withEvent:))]
+        fn presses_began(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if let Some(rest) = self.press(presses) {
+                // SAFETY: Overrides the method of `UIResponder`.
+                unsafe { msg_send![super(self), pressesBegan: &*rest, withEvent: event] }
+            }
+        }
+
+        #[unsafe(method(pressesEnded:withEvent:))]
+        fn presses_ended(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if let Some(rest) = self.release(presses) {
+                // SAFETY: Overrides the method of `UIResponder`.
+                unsafe { msg_send![super(self), pressesEnded: &*rest, withEvent: event] }
+            }
+        }
+
+        #[unsafe(method(pressesCancelled:withEvent:))]
+        fn presses_cancelled(&self, presses: &NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if let Some(rest) = self.release(presses) {
+                // SAFETY: Overrides the method of `UIResponder`.
+                unsafe { msg_send![super(self), pressesCancelled: &*rest, withEvent: event] }
+            }
         }
     }
 
@@ -566,6 +596,71 @@ impl IcedTextInputView {
         if self.isFirstResponder() {
             let _ = self.resignFirstResponder();
         }
+    }
+
+    /// Takes the hardware keys that UIKit's text input ignores, such as
+    /// arrows and shortcuts. Returns the other presses.
+    fn press(&self, presses: &NSSet<UIPress>) -> Option<Retained<NSSet<UIPress>>> {
+        // A composition takes every key.
+        if self.ivars().document.borrow().marked().is_some() {
+            return Some(presses.retain());
+        }
+
+        self.split(presses, |usage, key| {
+            let press = keys::press(usage, key.modifierFlags().0, || {
+                key.charactersIgnoringModifiers().to_string()
+            })?;
+
+            self.ivars()
+                .presses
+                .borrow_mut()
+                .push((usage, press.released()));
+
+            Some(press.pressed())
+        })
+    }
+
+    /// Releases the hardware keys that iced took. Returns the other presses.
+    fn release(&self, presses: &NSSet<UIPress>) -> Option<Retained<NSSet<UIPress>>> {
+        if self.ivars().presses.borrow().is_empty() {
+            return Some(presses.retain());
+        }
+
+        self.split(presses, |usage, _| {
+            let mut taken = self.ivars().presses.borrow_mut();
+            let index = taken.iter().position(|(taken, _)| *taken == usage)?;
+
+            Some(taken.swap_remove(index).1)
+        })
+    }
+
+    /// Sends iced the key events of `take`, and returns the presses it
+    /// leaves.
+    fn split(
+        &self,
+        presses: &NSSet<UIPress>,
+        mut take: impl FnMut(isize, &UIKey) -> Option<keyboard::Event>,
+    ) -> Option<Retained<NSSet<UIPress>>> {
+        let mut edits = Vec::new();
+        let mut rest = Vec::new();
+
+        for press in presses {
+            match press
+                .key(self.mtm())
+                .and_then(|key| take(key.keyCode().0, &key))
+            {
+                Some(event) => edits.push(Edit::Keyboard(event)),
+                None => rest.push(press),
+            }
+        }
+
+        if edits.is_empty() {
+            return Some(presses.retain());
+        }
+
+        text_input::edit(edits);
+
+        (!rest.is_empty()).then(|| NSSet::from_retained_slice(&rest))
     }
 
     fn insert(&self, text: &NSString) {

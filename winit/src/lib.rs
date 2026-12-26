@@ -342,6 +342,7 @@ where
                             } => {
                                 let exit_on_close_request =
                                     settings.exit_on_close_request && !platform::IS_MOBILE;
+                                let has_safe_area = platform::has_safe_area(&settings);
 
                                 let visible = settings.visible;
 
@@ -428,6 +429,7 @@ where
                                         id,
                                         window: Arc::new(window),
                                         exit_on_close_request,
+                                        has_safe_area,
                                         make_visible: visible,
                                         on_open,
                                     },
@@ -486,6 +488,7 @@ enum Event<Message: 'static> {
         id: window::Id,
         window: Arc<winit::window::Window>,
         exit_on_close_request: bool,
+        has_safe_area: bool,
         make_visible: bool,
         on_open: oneshot::Sender<window::Id>,
     },
@@ -619,6 +622,7 @@ async fn run_instance<P>(
                 id,
                 window,
                 exit_on_close_request,
+                has_safe_area,
                 make_visible,
                 on_open,
             } => {
@@ -705,6 +709,7 @@ async fn run_instance<P>(
                     proxy.clone(),
                     renderer_settings,
                     exit_on_close_request,
+                    has_safe_area,
                     system_theme,
                 );
 
@@ -720,19 +725,11 @@ async fn run_instance<P>(
                     }
                 });
 
-                let logical_size = window.state.logical_size();
-
                 window.renderer.hint(window.state.scale());
 
                 let _ = user_interfaces.insert(
                     id,
-                    build_user_interface(
-                        &program,
-                        user_interface::Cache::default(),
-                        &mut window.renderer,
-                        logical_size,
-                        id,
-                    ),
+                    build_user_interface(&program, user_interface::Cache::default(), window, id),
                 );
                 let _ = ui_caches.insert(id, user_interface::Cache::default());
 
@@ -1242,7 +1239,20 @@ async fn run_instance<P>(
                                 window.set_physical_insets(insets);
                             }
 
+                            let padding = window.content_padding();
+
                             if let Some(insets) = window.update_insets() {
+                                // The padding of the root lives in the view.
+                                if window.content_padding() != padding
+                                    && let Some(ui) = user_interfaces.remove(&id)
+                                {
+                                    let ui =
+                                        build_user_interface(&program, ui.into_cache(), window, id);
+
+                                    let _ = user_interfaces.insert(id, ui);
+                                    window.raw.request_redraw();
+                                }
+
                                 events.push((
                                     id,
                                     core::Event::Window(window::Event::InsetsChanged(insets)),
@@ -1395,22 +1405,31 @@ async fn run_instance<P>(
 }
 
 /// Builds a window's [`UserInterface`] for the [`Program`].
-fn build_user_interface<'a, P: Program>(
+fn build_user_interface<'a, P: Program, C>(
     program: &'a program::Instance<P>,
     cache: user_interface::Cache,
-    renderer: &mut P::Renderer,
-    size: Size,
+    window: &mut window::Window<P, C>,
     id: window::Id,
 ) -> UserInterface<'a, P::Message, P::Theme, P::Renderer>
 where
     P::Theme: theme::Base,
+    C: Compositor<Renderer = P::Renderer>,
 {
     let view_span = debug::view(id);
-    let view = program.view(id);
+    let mut view = core::Widget::_boxed(program.view(id));
     view_span.finish();
 
+    if let Some(padding) = window.content_padding() {
+        view = core::Widget::_boxed(runtime::window::SafeArea::new(view, padding));
+    }
+
     let layout_span = debug::layout(id);
-    let user_interface = UserInterface::build(view, size, cache, renderer);
+    let user_interface = UserInterface::build(
+        view,
+        window.state.logical_size(),
+        cache,
+        &mut window.renderer,
+    );
     layout_span.finish();
 
     user_interface
@@ -1988,12 +2007,8 @@ fn run_action<'a, P, C>(
                 };
 
                 let cache = ui.into_cache();
-                let size = window.state.logical_size();
 
-                let _ = interfaces.insert(
-                    id,
-                    build_user_interface(program, cache, &mut window.renderer, size, id),
-                );
+                let _ = interfaces.insert(id, build_user_interface(program, cache, window, id));
 
                 window.raw.request_redraw();
             }
@@ -2045,16 +2060,7 @@ where
         .filter_map(|(id, cache)| {
             let window = window_manager.get_mut(id)?;
 
-            Some((
-                id,
-                build_user_interface(
-                    program,
-                    cache,
-                    &mut window.renderer,
-                    window.state.logical_size(),
-                    id,
-                ),
-            ))
+            Some((id, build_user_interface(program, cache, window, id)))
         })
         .collect()
 }

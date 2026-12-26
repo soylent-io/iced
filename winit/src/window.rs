@@ -57,6 +57,7 @@ where
         proxy: Proxy<P::Message>,
         renderer_settings: renderer::Settings,
         exit_on_close_request: bool,
+        has_safe_area: bool,
         system_theme: theme::Mode,
     ) -> &mut Window<P, C> {
         let state = State::new(program, id, &window, system_theme);
@@ -93,6 +94,7 @@ where
                 redraw_at: None,
                 physical_insets: core::window::Insets::ZERO,
                 insets: core::window::Insets::ZERO,
+                has_safe_area,
                 frame_clock: FrameClock {
                     anchor: Instant::now(),
                     period: None,
@@ -202,6 +204,8 @@ where
     physical_insets: core::window::Insets,
     // The logical insets last sent to the application.
     insets: core::window::Insets,
+    // Whether the root content is laid out inside the insets.
+    has_safe_area: bool,
     frame_clock: FrameClock,
     preedit: Option<Preedit<P::Renderer>>,
     ime_state: Option<(Rectangle, input_method::Purpose)>,
@@ -378,6 +382,11 @@ where
 
     pub fn insets(&self) -> core::window::Insets {
         self.insets
+    }
+
+    /// The padding to lay out the root content in, if any.
+    pub fn content_padding(&self) -> Option<core::Padding> {
+        self.has_safe_area.then(|| self.insets.padding())
     }
 
     /// Sets the insets the platform reports, in physical pixels.

@@ -56,6 +56,15 @@ pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::Physic
     }
 }
 
+/// Whether the root content of a window is laid out inside its safe area.
+pub(crate) fn has_safe_area(_settings: &crate::core::window::Settings) -> bool {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return !_settings.platform_specific.edge_to_edge;
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    false
+}
+
 /// Whether the target is a mobile platform (Android or iOS).
 ///
 /// Mobile platforms have a single, full-screen window, render surfaces that

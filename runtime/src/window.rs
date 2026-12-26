@@ -1,4 +1,8 @@
 //! Build window-based GUI applications.
+mod safe_area;
+
+pub use safe_area::SafeArea;
+
 use crate::core::time::Instant;
 use crate::core::window::{
     Direction, Event, Icon, Id, Insets, Level, Mode, Screenshot, Settings, UserAttention,

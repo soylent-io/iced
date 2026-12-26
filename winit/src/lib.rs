@@ -1253,6 +1253,26 @@ async fn run_instance<P>(
                                     window.raw.request_redraw();
                                 }
 
+                                // Rotating with the keyboard up may also hide the field.
+                                if insets.keyboard > 0.0
+                                    && let Some(ui) = user_interfaces.get_mut(&id)
+                                {
+                                    let viewport =
+                                        core::Rectangle::with_size(window.state.logical_size())
+                                            .shrink(insets.padding());
+
+                                    platform::operate(
+                                        ui,
+                                        &window.renderer,
+                                        Box::new(
+                                            core::widget::operation::focusable::ensure_visible(
+                                                viewport,
+                                            ),
+                                        ),
+                                    );
+                                    window.raw.request_redraw();
+                                }
+
                                 events.push((
                                     id,
                                     core::Event::Window(window::Event::InsetsChanged(insets)),

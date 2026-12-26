@@ -41,6 +41,8 @@ Touch support is not cfg-gated, so these new files build everywhere:
   `DeleteSurrounding` for input methods.
 - `runtime/src/window/safe_area.rs`: `SafeArea`, the root of a window's
   content on mobile.
+- `core/src/widget/operation/focusable/ensure_visible.rs`: the
+  `focusable::ensure_visible` operation.
 
 ## Hooks in shared files
 
@@ -60,9 +62,10 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `core/src/input_method.rs` | `Surrounding`, the `Email`/`Number`/`Phone`/`Url` purposes and `Event::DeleteSurrounding`. |
 | `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |
 | `runtime/src/window.rs` | `safe_area` module. |
+| `core/src/widget/operation/focusable.rs` | `ensure_visible` module. |
 | `core/src/window/event.rs` | `Event::Suspended` and `Event::Resumed`. |
 | `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. `..` in the `InputMethod::Enabled` pattern. `has_safe_area` and `Window::content_padding`. |
-| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. `clear_lifted_cursor` after an event batch. On iOS, `platform::ios::keyboard_changes` redraws, and each `AboutToWait` sets the window's insets from `platform::ios::insets`. `has_safe_area` in `Event::WindowCreated` (from `platform::has_safe_area`); `build_user_interface` takes the window and wraps the view in `SafeArea` when `Window::content_padding` is set; a changed padding rebuilds the window's user interface in `AboutToWait`. |
+| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. `clear_lifted_cursor` after an event batch. On iOS, `platform::ios::keyboard_changes` redraws, and each `AboutToWait` sets the window's insets from `platform::ios::insets`. `has_safe_area` in `Event::WindowCreated` (from `platform::has_safe_area`); `build_user_interface` takes the window and wraps the view in `SafeArea` when `Window::content_padding` is set; a changed padding rebuilds the window's user interface in `AboutToWait`, and an insets change with the keyboard shown runs `focusable::ensure_visible` through `platform::operate`. |
 | `winit/src/window/state.rs` | `Fingers` tracking; `clear_lifted_cursor`. The initial viewport uses `platform::surface_size`. |
 | `core/src/touch.rs` | `TAP_SLOP` and `LONG_PRESS`. |
 | `core/src/text/editor.rs` | `gesture` module; touch and menu fields in `State`; the touch arm calls `State::touch`; `long_press` first in `RedrawRequested`; the menu closes on mouse press, key press and `unfocus`; `Update::Capture`. `surrounding` module, the `DeleteSurrounding` arm and `surrounding` in `input_method`. |
@@ -70,6 +73,7 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `widget/src/text_input.rs`, `widget/src/text_editor.rs` | `overlay` shows the edit menu; `menu_pressed` in `State`; `publish` / `apply_update` are module-level. `TextInput::purpose`. |
 | `widget/src/checkbox.rs`, `widget/src/toggler.rs` | `State` holds the paragraph and a `Tap`; presses go through `Tap::press`. |
 | `widget/src/pick_list.rs`, `widget/src/overlay/menu.rs`, `widget/src/mouse_area.rs` | A `Tap` makes touch fire on lift. |
-| `widget/src/scrollable.rs` | `Interaction::TouchPending`: a press the content captured scrolls past `TAP_SLOP` and the content gets `FingerLost`. |
+| `widget/src/scrollable.rs` | `Interaction::TouchPending`: a press the content captured scrolls past `TAP_SLOP` and the content gets `FingerLost`. `State::direction`, set in `operate`, and `translate_to`. |
+| `core/src/widget/operation/scrollable.rs` | `Scrollable::translate_to`. |
 | `widget/src/lib.rs`, `widget/src/overlay.rs` | `tap` and `edit_menu` modules. |
 | `test/src/simulator.rs` | Finger helpers, a test clipboard and `input_method`. |

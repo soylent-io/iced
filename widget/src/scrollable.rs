@@ -620,6 +620,7 @@ where
 
         // `Animation::Auto` scroll operations resolve against this
         state.smooth_scroll = self.smooth_scroll;
+        state.direction = self.direction;
 
         let translation = state.last_translation;
         let viewport = viewport.intersection(&bounds).unwrap_or_default() + translation;
@@ -1250,6 +1251,7 @@ struct State {
     offset_y: Offset,
     offset_x: Offset,
     smooth_scroll: bool,
+    direction: Direction,
     target: Option<Target>,
     source: Option<Source>,
     segment: Segment,
@@ -1414,6 +1416,7 @@ impl Default for State {
             offset_y: Offset::Absolute(0.0),
             offset_x: Offset::Absolute(0.0),
             smooth_scroll: true,
+            direction: Direction::default(),
             target: None,
             source: None,
             segment: Segment {
@@ -1464,6 +1467,35 @@ impl operation::Scrollable for State {
         content: Size,
     ) {
         State::scroll_by(self, offset, animation, bounds, content);
+    }
+
+    fn translate_to(
+        &mut self,
+        translation: Vector,
+        animation: Animation,
+        bounds: Rectangle,
+        content: Size,
+    ) {
+        let offset =
+            |scrollbar: &Scrollbar, translation: f32, viewport: f32, content: f32| match scrollbar
+                .alignment
+            {
+                Anchor::Start => translation,
+                Anchor::End => (content - viewport).max(0.0) - translation,
+            };
+
+        let offset = AbsoluteOffset {
+            x: self
+                .direction
+                .horizontal()
+                .map(|scrollbar| offset(scrollbar, translation.x, bounds.width, content.width)),
+            y: self
+                .direction
+                .vertical()
+                .map(|scrollbar| offset(scrollbar, translation.y, bounds.height, content.height)),
+        };
+
+        State::scroll_to(self, offset, animation, bounds, content, Source::Operation);
     }
 }
 

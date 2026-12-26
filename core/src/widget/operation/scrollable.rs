@@ -31,6 +31,26 @@ pub trait Scrollable {
         bounds: Rectangle,
         content: Size,
     );
+
+    /// Scroll the widget until its content is drawn translated by
+    /// `translation`, whatever its anchor.
+    fn translate_to(
+        &mut self,
+        translation: Vector,
+        animation: Animation,
+        bounds: Rectangle,
+        content: Size,
+    ) {
+        self.scroll_to(
+            AbsoluteOffset {
+                x: Some(translation.x),
+                y: Some(translation.y),
+            },
+            animation,
+            bounds,
+            content,
+        );
+    }
 }
 
 /// Produces an [`Operation`] that snaps the widget with the given [`Id`] to

@@ -65,6 +65,26 @@ pub(crate) fn has_safe_area(_settings: &crate::core::window::Settings) -> bool {
     false
 }
 
+/// Runs `operation` and the operations it chains to.
+pub(crate) fn operate<'a, Message: 'a, Theme: 'a, Renderer>(
+    user_interface: &mut crate::runtime::UserInterface<'a, Message, Theme, Renderer>,
+    renderer: &Renderer,
+    mut operation: Box<dyn crate::core::widget::Operation>,
+) where
+    Renderer: crate::core::Renderer,
+{
+    use crate::core::widget::operation::Outcome;
+
+    loop {
+        user_interface.operate(renderer, operation.as_mut());
+
+        match operation.finish() {
+            Outcome::Chain(next) => operation = next,
+            Outcome::None | Outcome::Some(()) => break,
+        }
+    }
+}
+
 /// Whether the target is a mobile platform (Android or iOS).
 ///
 /// Mobile platforms have a single, full-screen window, render surfaces that

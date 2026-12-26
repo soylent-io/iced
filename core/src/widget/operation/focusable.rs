@@ -1,4 +1,8 @@
 //! Operate on widgets that can be focused.
+mod ensure_visible;
+
+pub use ensure_visible::ensure_visible;
+
 use crate::Rectangle;
 use crate::widget::Id;
 use crate::widget::operation::{self, Operation, Outcome};

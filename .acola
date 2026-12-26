@@ -1,0 +1,8 @@
+# acola: build output stays on the build host; nothing of it comes back.
+pull_files = [
+  "!target/",
+  "!mobile/android/.gradle/",
+  "!mobile/android/build/",
+  "!mobile/android/app/build/",
+  "!mobile/android/app/src/main/jniLibs/",
+]

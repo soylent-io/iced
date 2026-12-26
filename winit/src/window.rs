@@ -382,7 +382,7 @@ where
 
     /// Sets the insets the platform reports, in physical pixels.
     #[cfg_attr(
-        not(any(target_os = "android", iced_check_android)),
+        not(any(target_os = "android", target_os = "ios", iced_check_android)),
         allow(dead_code, reason = "only mobile platforms report insets")
     )]
     pub fn set_physical_insets(&mut self, insets: core::window::Insets) {

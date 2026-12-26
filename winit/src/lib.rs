@@ -595,6 +595,13 @@ async fn run_instance<P>(
             .boxed(),
     );
 
+    #[cfg(target_os = "ios")]
+    runtime.run(
+        platform::ios::keyboard_changes()
+            .map(|()| Action::Window(runtime::window::Action::RedrawAll))
+            .boxed(),
+    );
+
     'next_event: loop {
         // Empty the queue if possible
         let event = if let Ok(event) = event_receiver.try_recv() {
@@ -1230,6 +1237,11 @@ async fn run_instance<P>(
 
                         // After platform reports and scale factor changes.
                         for (id, window) in window_manager.iter_mut() {
+                            #[cfg(target_os = "ios")]
+                            if let Some(insets) = platform::ios::insets(&window.raw) {
+                                window.set_physical_insets(insets);
+                            }
+
                             if let Some(insets) = window.update_insets() {
                                 events.push((
                                     id,

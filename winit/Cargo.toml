@@ -48,18 +48,32 @@ winit = { workspace = true, features = ["android-native-activity"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-foundation.features = ["CFCGTypes"]
 objc2-foundation.workspace = true
-objc2-foundation.features = ["NSArray", "NSString"]
+objc2-foundation.features = [
+    "block2",
+    "NSArray",
+    "NSDictionary",
+    "NSNotification",
+    "NSOperation",
+    "NSString",
+    "NSValue",
+]
 objc2-ui-kit.workspace = true
 objc2-ui-kit.features = [
+    "objc2-core-foundation",
     "UIApplication",
+    "UIGeometry",
     "UIInterface",
     "UIPasteboard",
     "UIResponder",
     "UIScreen",
     "UITrait",
     "UITraitCollection",
+    "UIView",
     "UIViewController",
+    "UIWindow",
 ]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

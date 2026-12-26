@@ -44,7 +44,7 @@ Touch support is not cfg-gated, so these new files build everywhere:
 
 | File | Hook |
 |---|---|
-| `Cargo.toml` | `mobile/demo` workspace member. |
+| `Cargo.toml` | `mobile/demo` workspace member; the objc2 crates and `block2` for iOS. |
 | `src/lib.rs` | The x11/wayland `compile_error!` excludes android and ios; the `android` module and `android_main!`. |
 | `src/error.rs`, `winit/src/error.rs` | `Error::MissingAndroidApp`. |
 | `renderer/Cargo.toml` | `iced_vello_cpu` is a target-specific dependency, absent on android and ios. |
@@ -52,14 +52,14 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `renderer/src/fallback.rs` | `Compositor::is_lost` forwarding. |
 | `graphics/src/compositor.rs` | `Compositor::is_lost`, `false` by default. |
 | `wgpu/src/window/compositor.rs` | Third device-limits attempt with `adapter.limits()`, device-lost flag, `lose_device` test hook; `request` split into adapter selection and `with_adapter`, with the Android OpenGL ES fallback. |
-| `winit/Cargo.toml` | `arboard` is absent on android and ios; winit's `android-native-activity` on android. |
+| `winit/Cargo.toml` | `arboard` is absent on android and ios; winit's `android-native-activity` on android; the objc2 crates on ios. |
 | `winit/src/clipboard.rs` | The unavailable stub also serves android and ios. |
 | `winit/src/conversion.rs` | Key text and key-without-modifiers arms treat android and ios like wasm. `ime_purpose` maps the new purposes to `Normal`. No `inner_size` on iOS, so the window covers the screen. |
 | `core/src/input_method.rs` | `Surrounding`, the `Email`/`Number`/`Phone`/`Url` purposes and `Event::DeleteSurrounding`. |
 | `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |
 | `core/src/window/event.rs` | `Event::Suspended` and `Event::Resumed`. |
 | `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. `..` in the `InputMethod::Enabled` pattern. |
-| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. `clear_lifted_cursor` after an event batch. |
+| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. `clear_lifted_cursor` after an event batch. On iOS, `platform::ios::keyboard_changes` redraws, and each `AboutToWait` sets the window's insets from `platform::ios::insets`. |
 | `winit/src/window/state.rs` | `Fingers` tracking; `clear_lifted_cursor`. The initial viewport uses `platform::surface_size`. |
 | `core/src/touch.rs` | `TAP_SLOP` and `LONG_PRESS`. |
 | `core/src/text/editor.rs` | `gesture` module; touch and menu fields in `State`; the touch arm calls `State::touch`; `long_press` first in `RedrawRequested`; the menu closes on mouse press, key press and `unfocus`; `Update::Capture`. `surrounding` module, the `DeleteSurrounding` arm and `surrounding` in `input_method`. |

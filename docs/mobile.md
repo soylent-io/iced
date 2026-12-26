@@ -176,6 +176,8 @@ adb logcat --pid "$(adb shell pidof rs.iced.demo)"
   reopening the app recreates it.
 - Low memory (`onLowMemory`) releases the caches, as a memory warning does
   on iOS.
+- If the Vulkan surface or device cannot be set up, iced falls back to
+  OpenGL ES.
 - Back press followed by a relaunch: not measured yet (task 11.2).
 
 ### Device checklist

@@ -111,10 +111,57 @@ impl Compositor {
             .await
             .map_err(|_error| Error::NoAdapterFound(format!("{adapter_options:?}")))?;
 
+        #[cfg(not(target_arch = "wasm32"))]
+        let backend = adapter.get_info().backend;
+
+        let result = Self::with_adapter(
+            &instance,
+            adapter,
+            compatible_surface.as_ref(),
+            settings,
+            shell.clone(),
+        )
+        .await;
+
+        // Some emulators and drivers expose a Vulkan adapter whose device
+        // fails; Android falls back to OpenGL ES. `cfg!` keeps this
+        // type-checked on desktop.
+        #[cfg(not(target_arch = "wasm32"))]
+        if cfg!(target_os = "android")
+            && let Err(error) = &result
+            && backend == wgpu::Backend::Vulkan
+        {
+            log::warn!("Vulkan failed ({error}); falling back to OpenGL ES");
+
+            for adapter in instance.enumerate_adapters(wgpu::Backends::GL).await {
+                match Self::with_adapter(
+                    &instance,
+                    adapter,
+                    compatible_surface.as_ref(),
+                    settings,
+                    shell.clone(),
+                )
+                .await
+                {
+                    Ok(compositor) => return Ok(compositor),
+                    Err(error) => log::warn!("OpenGL ES failed: {error}"),
+                }
+            }
+        }
+
+        result
+    }
+
+    async fn with_adapter(
+        instance: &wgpu::Instance,
+        adapter: wgpu::Adapter,
+        compatible_surface: Option<&wgpu::Surface<'_>>,
+        settings: Settings,
+        shell: Shell,
+    ) -> Result<Self, Error> {
         log::info!("Selected: {:#?}", adapter.get_info());
 
         let (format, alpha_mode) = compatible_surface
-            .as_ref()
             .and_then(|surface| {
                 let capabilities = surface.get_capabilities(&adapter);
 
@@ -227,7 +274,7 @@ impl Compositor {
                     );
 
                     return Ok(Compositor {
-                        instance,
+                        instance: instance.clone(),
                         adapter,
                         format,
                         alpha_mode,

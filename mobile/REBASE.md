@@ -37,6 +37,8 @@ Touch support is not cfg-gated, so these new files build everywhere:
   an editor.
 - `widget/src/tap.rs`: `Tap`, a press that fires when the finger lifts.
 - `widget/src/overlay/edit_menu.rs`: the cut/copy/paste/select-all menu.
+- `core/src/text/editor/surrounding.rs`: surrounding text and
+  `DeleteSurrounding` for input methods.
 
 ## Hooks in shared files
 
@@ -52,18 +54,19 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `wgpu/src/window/compositor.rs` | Third device-limits attempt with `adapter.limits()`, device-lost flag, `lose_device` test hook; `request` split into adapter selection and `with_adapter`, with the Android OpenGL ES fallback. |
 | `winit/Cargo.toml` | `arboard` is absent on android and ios; winit's `android-native-activity` on android. |
 | `winit/src/clipboard.rs` | The unavailable stub also serves android and ios. |
-| `winit/src/conversion.rs` | Key text and key-without-modifiers arms treat android and ios like wasm. |
+| `winit/src/conversion.rs` | Key text and key-without-modifiers arms treat android and ios like wasm. `ime_purpose` maps the new purposes to `Normal`. |
+| `core/src/input_method.rs` | `Surrounding`, the `Email`/`Number`/`Phone`/`Url` purposes and `Event::DeleteSurrounding`. |
 | `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |
 | `core/src/window/event.rs` | `Event::Suspended` and `Event::Resumed`. |
-| `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. |
+| `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. `..` in the `InputMethod::Enabled` pattern. |
 | `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. `clear_lifted_cursor` after an event batch. |
 | `winit/src/window/state.rs` | `Fingers` tracking; `clear_lifted_cursor`. |
 | `core/src/touch.rs` | `TAP_SLOP` and `LONG_PRESS`. |
-| `core/src/text/editor.rs` | `gesture` module; touch and menu fields in `State`; the touch arm calls `State::touch`; `long_press` first in `RedrawRequested`; the menu closes on mouse press, key press and `unfocus`; `Update::Capture`. |
-| `core/src/text/input.rs` | The nested `apply` is the module-level `apply_update`, with `Update::Capture`; `apply` and the edit menu methods. |
-| `widget/src/text_input.rs`, `widget/src/text_editor.rs` | `overlay` shows the edit menu; `menu_pressed` in `State`; `publish` / `apply_update` are module-level. |
+| `core/src/text/editor.rs` | `gesture` module; touch and menu fields in `State`; the touch arm calls `State::touch`; `long_press` first in `RedrawRequested`; the menu closes on mouse press, key press and `unfocus`; `Update::Capture`. `surrounding` module, the `DeleteSurrounding` arm and `surrounding` in `input_method`. |
+| `core/src/text/input.rs` | The nested `apply` is the module-level `apply_update`, with `Update::Capture`; `apply` and the edit menu methods. Secure inputs report `Purpose::Secure` without surrounding text, count `DeleteSurrounding` in the real value and keep its cursor in step. |
+| `widget/src/text_input.rs`, `widget/src/text_editor.rs` | `overlay` shows the edit menu; `menu_pressed` in `State`; `publish` / `apply_update` are module-level. `TextInput::purpose`. |
 | `widget/src/checkbox.rs`, `widget/src/toggler.rs` | `State` holds the paragraph and a `Tap`; presses go through `Tap::press`. |
 | `widget/src/pick_list.rs`, `widget/src/overlay/menu.rs`, `widget/src/mouse_area.rs` | A `Tap` makes touch fire on lift. |
 | `widget/src/scrollable.rs` | `Interaction::TouchPending`: a press the content captured scrolls past `TAP_SLOP` and the content gets `FingerLost`. |
 | `widget/src/lib.rs`, `widget/src/overlay.rs` | `tap` and `edit_menu` modules. |
-| `test/src/simulator.rs` | Finger helpers and a test clipboard. |
+| `test/src/simulator.rs` | Finger helpers, a test clipboard and `input_method`. |

@@ -22,7 +22,28 @@ pub enum InputMethod<T = String> {
         /// be tricky, you can instead provide the current pre-edit here and the
         /// runtime will display it as an overlay (i.e. "Over-the-spot IME").
         preedit: Option<Preedit<T>>,
+        /// The text around the cursor and the current selection, if known.
+        ///
+        /// Mobile input methods use it for autocorrect, suggestions and
+        /// auto-capitalisation. Desktop platforms ignore it.
+        surrounding: Option<Surrounding>,
     },
+}
+
+/// The text around the cursor of an [`InputMethod`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Surrounding {
+    /// A window of the text around the cursor, of about [`Surrounding::MAX_LEN`] bytes.
+    pub text: String,
+    /// The selected byte range of [`Surrounding::text`]; empty for a caret.
+    pub selection: Range<usize>,
+}
+
+impl Surrounding {
+    /// The approximate maximum length of [`Surrounding::text`], in bytes.
+    ///
+    /// No [`Surrounding`] is reported for a longer selection.
+    pub const MAX_LEN: usize = 1024;
 }
 
 /// The pre-edit of an [`InputMethod`].
@@ -81,6 +102,14 @@ pub enum Purpose {
     ///
     /// For example, that could alter OSK on Wayland to show extra buttons.
     Terminal,
+    /// The IME is used to input an email address.
+    Email,
+    /// The IME is used to input a number.
+    Number,
+    /// The IME is used to input a phone number.
+    Phone,
+    /// The IME is used to input a URL.
+    Url,
 }
 
 impl InputMethod {
@@ -93,12 +122,14 @@ impl InputMethod {
     ///     cursor: Rectangle::new(Point::ORIGIN, Size::UNIT),
     ///     purpose: Purpose::Normal,
     ///     preedit: Some(Preedit { content: "1".to_owned(), selection: None, text_size: None }),
+    ///     surrounding: None,
     /// };
     ///
     /// let open_2 = InputMethod::Enabled {
     ///     cursor: Rectangle::new(Point::ORIGIN, Size::UNIT),
     ///     purpose: Purpose::Secure,
     ///     preedit: Some(Preedit { content: "2".to_owned(), selection: None, text_size: None }),
+    ///     surrounding: None,
     /// };
     ///
     /// let mut ime = InputMethod::Disabled;
@@ -135,10 +166,12 @@ impl<T> InputMethod<T> {
                 cursor,
                 purpose,
                 preedit,
+                surrounding,
             } => InputMethod::Enabled {
                 cursor: *cursor,
                 purpose: *purpose,
                 preedit: preedit.as_ref().map(Preedit::to_owned),
+                surrounding: surrounding.clone(),
             },
         }
     }
@@ -177,6 +210,20 @@ pub enum Event {
     ///
     /// Right before this event, an empty [`Self::Preedit`] event will be issued.
     Commit(String),
+
+    /// Notifies when the text around the cursor should be deleted.
+    ///
+    /// `before` bytes before the start of the selection and `after` bytes after
+    /// its end are deleted, rounded out to whole graphemes. The selected text
+    /// is kept and the selection collapses to its end.
+    ///
+    /// Only mobile input methods produce it.
+    DeleteSurrounding {
+        /// The amount of bytes to delete before the selection.
+        before: usize,
+        /// The amount of bytes to delete after the selection.
+        after: usize,
+    },
 
     /// Notifies when the IME was disabled.
     ///

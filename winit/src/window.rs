@@ -344,6 +344,7 @@ where
                 cursor,
                 purpose,
                 preedit,
+                ..
             } => {
                 self.enable_ime(cursor, purpose);
 

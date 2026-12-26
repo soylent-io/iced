@@ -29,6 +29,7 @@
 //!     }
 //! }
 //! ```
+use crate::core::input_method;
 use crate::core::keyboard;
 use crate::core::layout;
 use crate::core::mouse;
@@ -43,8 +44,8 @@ use crate::core::widget::operation::{self, Focusable, Operation};
 use crate::core::widget::tree::{self, Tree};
 use crate::core::window;
 use crate::core::{
-    Background, Border, Color, Event, Font, Layout, Length, Padding, Pixels, Rectangle, Shell,
-    Size, Theme, Vector, Widget,
+    Background, Border, Color, Event, Font, InputMethod, Layout, Length, Padding, Pixels,
+    Rectangle, Shell, Size, Theme, Vector, Widget,
 };
 use crate::overlay::edit_menu::{self, EditMenu};
 
@@ -87,6 +88,7 @@ where
     placeholder: text::Fragment<'a>,
     value: text::Fragment<'a>,
     is_secure: bool,
+    purpose: input_method::Purpose,
     font: Option<Font>,
     width: Length,
     height: Length,
@@ -121,6 +123,7 @@ where
             placeholder: placeholder.into_fragment(),
             value: value.into_fragment(),
             is_secure: false,
+            purpose: input_method::Purpose::Normal,
             font: None,
             width: Length::Fill,
             height: Length::Fit,
@@ -146,6 +149,16 @@ where
     /// Converts the [`TextInput`] into a secure password input.
     pub fn secure(mut self, is_secure: bool) -> Self {
         self.is_secure = is_secure;
+        self
+    }
+
+    /// Sets the [`input_method::Purpose`] of the [`TextInput`], which selects
+    /// the on-screen keyboard on mobile platforms.
+    ///
+    /// A [`secure`](Self::secure) [`TextInput`] always uses
+    /// [`input_method::Purpose::Secure`].
+    pub fn purpose(mut self, purpose: input_method::Purpose) -> Self {
+        self.purpose = purpose;
         self
     }
 
@@ -383,11 +396,17 @@ where
         if let Event::Window(window::Event::RedrawRequested(_now)) = event {
             self.last_status = Some(status);
 
-            shell.request_input_method(
-                &state
-                    .input
-                    .input_method(layout.bounds().shrink(self.padding).position()),
-            );
+            let mut input_method = state
+                .input
+                .input_method(layout.bounds().shrink(self.padding).position());
+
+            if let InputMethod::Enabled { purpose, .. } = &mut input_method
+                && *purpose == input_method::Purpose::Normal
+            {
+                *purpose = self.purpose;
+            }
+
+            shell.request_input_method(&input_method);
         } else if self
             .last_status
             .is_some_and(|last_status| status != last_status)

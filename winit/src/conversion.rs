@@ -1137,7 +1137,11 @@ pub fn icon(icon: window::Icon) -> Option<winit::window::Icon> {
 /// Converts some [`input_method::Purpose`] into its `winit` counterpart.
 pub fn ime_purpose(purpose: input_method::Purpose) -> winit::window::ImePurpose {
     match purpose {
-        input_method::Purpose::Normal => winit::window::ImePurpose::Normal,
+        input_method::Purpose::Normal
+        | input_method::Purpose::Email
+        | input_method::Purpose::Number
+        | input_method::Purpose::Phone
+        | input_method::Purpose::Url => winit::window::ImePurpose::Normal,
         input_method::Purpose::Secure => winit::window::ImePurpose::Password,
         input_method::Purpose::Terminal => winit::window::ImePurpose::Terminal,
     }

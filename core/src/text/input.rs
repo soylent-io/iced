@@ -1,6 +1,7 @@
 #![allow(missing_docs)] // TODO
 use crate::alignment;
 use crate::clipboard;
+use crate::input_method;
 use crate::layout;
 use crate::mouse;
 use crate::text::editor;
@@ -137,7 +138,13 @@ impl<R: text::Renderer> Input<R> {
         shell: &mut Shell<'_, Message>,
         key_binding: impl Fn(editor::KeyPress) -> Option<editor::Binding<Message>>,
     ) -> Option<Edit> {
-        let editor = self.secure.as_ref().unwrap_or(&self.editor);
+        // The input method counts the bytes to delete in the real text
+        let editor = match (&self.secure, event) {
+            (_, Event::InputMethod(input_method::Event::DeleteSurrounding { .. })) | (None, _) => {
+                &self.editor
+            }
+            (Some(secure), _) => secure,
+        };
 
         let update = self
             .state
@@ -224,40 +231,41 @@ impl<R: text::Renderer> Input<R> {
 
             apply_secure(secure, &update, self.multiline.is_some());
 
-            match &update {
+            fn translate(editor: &impl text::Editor, position: text::Position) -> text::Position {
+                let Some(line) = editor.line(position.line) else {
+                    return text::Position { line: 0, index: 0 };
+                };
+
+                let grapheme = position.index / SECURE_CHAR.len_utf8();
+                let index = line.text.graphemes(true).take(grapheme).map(str::len).sum();
+
+                text::Position {
+                    line: position.line,
+                    index,
+                }
+            }
+
+            let edit = match &update {
                 editor::Update::Action(action) if !action.is_edit() => {
-                    fn translate(
-                        editor: &impl text::Editor,
-                        position: text::Position,
-                    ) -> text::Position {
-                        let Some(line) = editor.line(position.line) else {
-                            return text::Position { line: 0, index: 0 };
-                        };
-
-                        let grapheme = position.index / SECURE_CHAR.len_utf8();
-                        let index = line.text.graphemes(true).take(grapheme).map(str::len).sum();
-
-                        text::Position {
-                            line: position.line,
-                            index,
-                        }
-                    }
-
-                    let cursor = secure.cursor();
-
-                    self.editor.move_to(editor::Cursor {
-                        position: translate(&self.editor, cursor.position),
-                        selection: cursor
-                            .selection
-                            .map(|selection| translate(&self.editor, selection)),
-                    });
-
                     shell.request_redraw();
 
                     None
                 }
                 _ => apply_update(&mut self.editor, shell, update, self.multiline.is_some()),
-            }
+            };
+
+            // Keep the cursor of the real value where the secure one is, also
+            // after clicks in a sequence (e.g. a touch tap)
+            let cursor = secure.cursor();
+
+            self.editor.move_to(editor::Cursor {
+                position: translate(&self.editor, cursor.position),
+                selection: cursor
+                    .selection
+                    .map(|selection| translate(&self.editor, selection)),
+            });
+
+            edit
         } else {
             apply_update(&mut self.editor, shell, update, self.multiline.is_some())
         }
@@ -300,7 +308,21 @@ impl<R: text::Renderer> Input<R> {
     }
 
     pub fn input_method(&self, position: Point) -> InputMethod<&str> {
-        self.state.input_method(&self.editor, position)
+        let editor = self.secure.as_ref().unwrap_or(&self.editor);
+        let mut input_method = self.state.input_method(editor, position);
+
+        if self.secure.is_some()
+            && let InputMethod::Enabled {
+                purpose,
+                surrounding,
+                ..
+            } = &mut input_method
+        {
+            *purpose = input_method::Purpose::Secure;
+            *surrounding = None;
+        }
+
+        input_method
     }
 }
 

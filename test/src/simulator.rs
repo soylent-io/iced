@@ -11,7 +11,7 @@ use crate::core::time;
 use crate::core::touch;
 use crate::core::widget;
 use crate::core::window;
-use crate::core::{Event, Point, Settings, Size, SmolStr, Widget};
+use crate::core::{Event, InputMethod, Point, Settings, Size, SmolStr, Widget};
 use crate::renderer;
 use crate::runtime::UserInterface;
 use crate::runtime::user_interface;
@@ -33,6 +33,7 @@ pub struct Simulator<'a, Message, Theme = core::Theme, Renderer = renderer::Rend
     cursor: mouse::Cursor,
     messages: shell::Bus<Message>,
     clipboard: Option<clipboard::Content>,
+    input_method: InputMethod,
 }
 
 impl<'a, Message, Theme, Renderer> Simulator<'a, Message, Theme, Renderer>
@@ -95,6 +96,7 @@ where
             cursor: mouse::Cursor::Unavailable,
             messages: shell::Bus::new(),
             clipboard: None,
+            input_method: InputMethod::Disabled,
         }
     }
 
@@ -148,6 +150,7 @@ where
             cursor: self.cursor,
             messages: self.messages,
             clipboard: self.clipboard,
+            input_method: self.input_method,
         }
     }
 
@@ -300,6 +303,11 @@ where
         self.clipboard = Some(clipboard::Content::Text(text.into()));
     }
 
+    /// Returns the [`InputMethod`] requested by the last [`Self::draw`].
+    pub fn input_method(&self) -> &InputMethod {
+        &self.input_method
+    }
+
     fn simulate_one(&mut self, event: Event) -> event::Status {
         self.simulate([event])
             .first()
@@ -350,6 +358,10 @@ where
             &mut self.renderer,
             &mut self.messages,
         );
+
+        if let user_interface::State::Updated { input_method, .. } = &state {
+            self.input_method = input_method.clone();
+        }
 
         self.process(state);
 

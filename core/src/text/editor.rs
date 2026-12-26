@@ -19,6 +19,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 mod gesture;
+mod surrounding;
 
 pub use gesture::MenuItem;
 
@@ -483,6 +484,11 @@ impl State {
                 input_method::Event::Commit(content) if self.focus.is_some() => Some(
                     Update::Action(Action::Edit(Edit::Paste(Arc::new(content.clone())))),
                 ),
+                input_method::Event::DeleteSurrounding { before, after }
+                    if self.focus.is_some() =>
+                {
+                    surrounding::delete_surrounding(editor, *before, *after)
+                }
                 _ => None,
             },
             Event::Keyboard(keyboard::Event::KeyPressed {
@@ -609,6 +615,7 @@ impl State {
             cursor: Rectangle::new(position, Size::new(1.0, f32::from(line_height))),
             purpose: input_method::Purpose::Normal,
             preedit: self.preedit.as_ref().map(input_method::Preedit::as_ref),
+            surrounding: surrounding::surrounding(editor),
         }
     }
 

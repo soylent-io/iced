@@ -84,7 +84,8 @@ where
                 waker,
                 state,
                 exit_on_close_request,
-                surface,
+                surface: Some(surface),
+                is_suspended: false,
                 surface_version,
                 surface_error_at: None,
                 renderer,
@@ -189,7 +190,8 @@ where
     pub state: State<P>,
     pub exit_on_close_request: bool,
     pub mouse_interaction: mouse::Interaction,
-    pub surface: C::Surface,
+    pub surface: Option<C::Surface>,
+    pub is_suspended: bool,
     pub surface_version: u64,
     pub surface_error_at: Option<Instant>,
     pub renderer: P::Renderer,
@@ -294,10 +296,26 @@ where
             return;
         }
 
-        compositor.configure_surface(&mut self.surface, physical_size.width, physical_size.height);
+        let Some(surface) = &mut self.surface else {
+            return;
+        };
+
+        compositor.configure_surface(surface, physical_size.width, physical_size.height);
 
         self.renderer.hint(self.state.scale());
         self.surface_version = self.state.surface_version();
+    }
+
+    /// Drops the surface. Nothing is drawn until [`Self::restore_surface`].
+    pub fn release_surface(&mut self) {
+        self.surface = None;
+    }
+
+    /// Creates and configures a new surface, dropping the old one first.
+    pub fn restore_surface(&mut self, compositor: &mut C) {
+        self.surface = None;
+        self.surface = Some(compositor.create_surface(self.raw.clone()));
+        self.configure_surface(compositor);
     }
 
     pub fn request_redraw(&mut self, redraw_request: RedrawRequest) {

@@ -80,8 +80,8 @@ xcrun simctl spawn booted log stream --predicate 'process == "IcedDemo"'
 - Closing the window, or the system destroying it, never exits the app. iOS
   ends the process.
 - `window::open` after the first window logs a warning and does nothing.
-- A memory warning releases glyph, image and geometry caches. They are
-  rebuilt on the next frame.
+- A memory warning replaces the renderers, releasing their image atlases and
+  buffers. They are rebuilt on the next frame.
 - A lost GPU device is recreated on the next redraw.
 
 ### Device checklist

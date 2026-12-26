@@ -7,6 +7,9 @@ use crate::graphics::compositor;
 use crate::graphics::{self, Antialiasing, Shell, Viewport};
 use crate::{Engine, Renderer};
 
+use std::sync::Arc;
+use std::sync::atomic::{self, AtomicBool};
+
 /// A window graphics backend for iced powered by `wgpu`.
 pub struct Compositor {
     instance: wgpu::Instance,
@@ -15,6 +18,7 @@ pub struct Compositor {
     alpha_mode: wgpu::CompositeAlphaMode,
     engine: Engine,
     settings: Settings,
+    is_lost: Arc<AtomicBool>,
 }
 
 /// A compositor error.
@@ -44,6 +48,13 @@ impl From<Error> for backend::Error {
 }
 
 impl Compositor {
+    /// Destroys the graphics device, as a driver reset would. A test hook for
+    /// device-loss recovery: the shell recreates the [`Compositor`].
+    #[doc(hidden)]
+    pub fn lose_device(&self) {
+        self.engine.device.destroy();
+    }
+
     /// Requests a new [`Compositor`] with the given [`Settings`].
     ///
     /// Returns `None` if no compatible graphics adapter could be found.
@@ -160,10 +171,16 @@ impl Compositor {
             wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
         ];
 
-        let limits = limits.into_iter().map(|limits| wgpu::Limits {
-            max_non_sampler_bindings: 2048,
-            ..limits
-        });
+        // `max_non_sampler_bindings` only sizes the up-front d3d12 descriptor heap;
+        // no pipeline needs 2048 bindings.
+        let limits = limits
+            .into_iter()
+            .map(|limits| wgpu::Limits {
+                max_non_sampler_bindings: 2048,
+                ..limits
+            })
+            // Last resort for adapters (e.g. mobile GPUs) below both presets
+            .chain(std::iter::once(adapter.limits()));
 
         // Request SHADER_F16 only if the adapter supports it (e.g., not available in WebGL2)
         let required_features = if adapter.features().contains(wgpu::Features::SHADER_F16) {
@@ -188,6 +205,18 @@ impl Compositor {
 
             match result {
                 Ok((device, queue)) => {
+                    let is_lost = Arc::new(AtomicBool::new(false));
+
+                    device.set_device_lost_callback({
+                        let is_lost = is_lost.clone();
+
+                        move |reason, message| {
+                            log::error!("Graphics device lost ({reason:?}): {message}");
+
+                            is_lost.store(true, atomic::Ordering::Relaxed);
+                        }
+                    });
+
                     let engine = Engine::new(
                         &adapter,
                         device,
@@ -204,6 +233,7 @@ impl Compositor {
                         alpha_mode,
                         engine,
                         settings,
+                        is_lost,
                     });
                 }
                 Err(error) => {
@@ -355,6 +385,10 @@ impl graphics::Compositor for Compositor {
         background_color: Color,
     ) -> Vec<u8> {
         renderer.screenshot(viewport, background_color)
+    }
+
+    fn is_lost(&self) -> bool {
+        self.is_lost.load(atomic::Ordering::Relaxed)
     }
 }
 

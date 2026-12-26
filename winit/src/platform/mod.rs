@@ -1,0 +1,145 @@
+//! Platform hooks of the shell.
+//!
+//! Mobile code lives here, so that shared files only call into small hooks.
+use crate::Control;
+
+use std::collections::VecDeque;
+
+/// Whether the target is a mobile platform (Android or iOS).
+///
+/// Mobile platforms have a single, full-screen window, render surfaces that
+/// come and go with the app lifecycle, and no exit when the window goes away.
+pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// Lifecycle state of the event loop, as seen by the `Runner`.
+#[derive(Debug)]
+pub struct Lifecycle {
+    is_mobile: bool,
+    resumed: bool,
+    has_window: bool,
+    pending: VecDeque<Control>,
+}
+
+impl Default for Lifecycle {
+    fn default() -> Self {
+        Self::new(IS_MOBILE)
+    }
+}
+
+impl Lifecycle {
+    fn new(is_mobile: bool) -> Self {
+        Self {
+            is_mobile,
+            resumed: false,
+            has_window: false,
+            pending: VecDeque::new(),
+        }
+    }
+
+    /// Filters a [`Control`] before the event loop runs it.
+    ///
+    /// On mobile, window creation waits for the first `resumed`, and only the
+    /// first window is created. Returns `None` if the control was taken.
+    pub fn filter(&mut self, control: Control) -> Option<Control> {
+        if !self.is_mobile || !matches!(control, Control::CreateWindow { .. }) {
+            return Some(control);
+        }
+
+        if !self.resumed {
+            self.pending.push_back(control);
+            return None;
+        }
+
+        if self.has_window {
+            log::warn!(
+                "Only a single window is supported on this platform. Ignoring window::open."
+            );
+            return None;
+        }
+
+        self.has_window = true;
+
+        Some(control)
+    }
+
+    /// Marks the event loop as resumed: surfaces can be created now.
+    pub fn resume(&mut self) {
+        self.resumed = true;
+    }
+
+    /// Takes the next [`Control`] deferred until resume, if any.
+    pub fn next_pending(&mut self) -> Option<Control> {
+        if self.resumed {
+            self.pending.pop_front()
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::core::window;
+    use crate::futures::futures::channel::oneshot;
+
+    fn create_window() -> (Control, oneshot::Receiver<window::Id>) {
+        let (on_open, receiver) = oneshot::channel();
+
+        let control = Control::CreateWindow {
+            id: window::Id::unique(),
+            settings: window::Settings::default(),
+            title: String::new(),
+            monitor: None,
+            on_open,
+            scale_factor: 1.0,
+        };
+
+        (control, receiver)
+    }
+
+    #[test]
+    fn desktop_creates_windows_immediately() {
+        let mut lifecycle = Lifecycle::new(false);
+
+        assert!(lifecycle.filter(create_window().0).is_some());
+        assert!(lifecycle.filter(create_window().0).is_some());
+    }
+
+    #[test]
+    fn mobile_defers_window_until_resumed() {
+        let mut lifecycle = Lifecycle::new(true);
+
+        assert!(lifecycle.filter(create_window().0).is_none());
+        assert!(lifecycle.next_pending().is_none());
+
+        lifecycle.resume();
+
+        let control = lifecycle.next_pending().expect("Deferred window");
+        assert!(lifecycle.filter(control).is_some());
+        assert!(lifecycle.next_pending().is_none());
+    }
+
+    #[test]
+    fn mobile_ignores_second_window() {
+        let mut lifecycle = Lifecycle::new(true);
+        lifecycle.resume();
+
+        assert!(lifecycle.filter(create_window().0).is_some());
+
+        let (control, mut receiver) = create_window();
+        assert!(lifecycle.filter(control).is_none());
+        assert!(receiver.try_recv().is_err(), "open is cancelled");
+    }
+
+    #[test]
+    fn mobile_passes_other_controls() {
+        let mut lifecycle = Lifecycle::new(true);
+
+        assert!(matches!(
+            lifecycle.filter(Control::Exit),
+            Some(Control::Exit)
+        ));
+    }
+}

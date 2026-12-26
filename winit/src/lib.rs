@@ -30,6 +30,7 @@ pub mod clipboard;
 pub mod conversion;
 
 mod error;
+mod platform;
 mod proxy;
 mod window;
 
@@ -153,6 +154,7 @@ where
         receiver: mpsc::UnboundedReceiver<Control>,
         error: Option<Error>,
         system_theme: Option<oneshot::Sender<theme::Mode>>,
+        lifecycle: platform::Lifecycle,
 
         #[cfg(target_arch = "wasm32")]
         canvas: Option<web_sys::HtmlCanvasElement>,
@@ -166,6 +168,7 @@ where
         receiver: control_receiver,
         error: None,
         system_theme: Some(system_theme_sender),
+        lifecycle: platform::Lifecycle::default(),
 
         #[cfg(target_arch = "wasm32")]
         canvas: None,
@@ -183,6 +186,27 @@ where
                         .unwrap_or_default(),
                 );
             }
+
+            self.lifecycle.resume();
+
+            self.process_event(
+                event_loop,
+                Event::EventLoopAwakened(winit::event::Event::Resumed),
+            );
+        }
+
+        fn suspended(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            self.process_event(
+                event_loop,
+                Event::EventLoopAwakened(winit::event::Event::Suspended),
+            );
+        }
+
+        fn memory_warning(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            self.process_event(
+                event_loop,
+                Event::EventLoopAwakened(winit::event::Event::MemoryWarning),
+            );
         }
 
         fn new_events(
@@ -257,6 +281,19 @@ where
     }
 
     impl<Message> Runner<Message> {
+        fn next_control(&mut self) -> Option<Control> {
+            loop {
+                let control = match self.lifecycle.next_pending() {
+                    Some(control) => control,
+                    None => self.receiver.try_recv().ok()?,
+                };
+
+                if let Some(control) = self.lifecycle.filter(control) {
+                    return Some(control);
+                }
+            }
+        }
+
         fn process_event(
             &mut self,
             event_loop: &winit::event_loop::ActiveEventLoop,
@@ -272,8 +309,8 @@ where
                 let poll = self.instance.as_mut().poll(&mut self.context);
 
                 match poll {
-                    task::Poll::Pending => match self.receiver.try_recv() {
-                        Ok(control) => match control {
+                    task::Poll::Pending => match self.next_control() {
+                        Some(control) => match control {
                             Control::ChangeFlow(flow) => {
                                 use winit::event_loop::ControlFlow;
 
@@ -297,7 +334,8 @@ where
                                 monitor,
                                 on_open,
                             } => {
-                                let exit_on_close_request = settings.exit_on_close_request;
+                                let exit_on_close_request =
+                                    settings.exit_on_close_request && !platform::IS_MOBILE;
 
                                 let visible = settings.visible;
 
@@ -714,6 +752,48 @@ async fn run_instance<P>(
                             ),
                         ));
                     }
+                    event::Event::Suspended => {
+                        for (id, window) in window_manager.iter_mut() {
+                            if window.is_suspended {
+                                continue;
+                            }
+
+                            window.is_suspended = true;
+                            window.release_surface();
+
+                            events.push((id, core::Event::Window(window::Event::Suspended)));
+                        }
+                    }
+                    event::Event::Resumed => {
+                        for (id, window) in window_manager.iter_mut() {
+                            if !window.is_suspended {
+                                continue;
+                            }
+
+                            window.is_suspended = false;
+
+                            // Without a compositor, `Configure` restores it
+                            if let Some(compositor) = compositor.as_mut() {
+                                window.restore_surface(compositor);
+                            }
+
+                            window.raw.request_redraw();
+
+                            events.push((id, core::Event::Window(window::Event::Resumed)));
+                        }
+                    }
+                    event::Event::MemoryWarning => {
+                        let Some(compositor) = compositor.as_mut() else {
+                            continue;
+                        };
+
+                        // A new renderer drops its image atlas and buffers
+                        for (_id, window) in window_manager.iter_mut() {
+                            window.renderer = compositor.create_renderer(renderer_settings);
+                            window.renderer.hint(window.state.scale());
+                            window.raw.request_redraw();
+                        }
+                    }
                     event::Event::UserEvent(action) => {
                         run_action(
                             action,
@@ -739,6 +819,22 @@ async fn run_instance<P>(
                         event: event::WindowEvent::RedrawRequested,
                         ..
                     } => {
+                        if compositor.as_ref().is_some_and(Compositor::is_lost) {
+                            log::warn!("Graphics device lost. Recreating the compositor.");
+
+                            // Nothing renders until the `Configure` below replaces it
+                            compositor = None;
+
+                            let (sender, _receiver) = oneshot::channel();
+
+                            proxy.send_action(Action::Backend(
+                                runtime::backend::Action::Configure(
+                                    backend_settings.clone(),
+                                    sender,
+                                ),
+                            ));
+                        }
+
                         let Some(mut current_compositor) = compositor.as_mut() else {
                             continue;
                         };
@@ -746,6 +842,10 @@ async fn run_instance<P>(
                         let Some((id, mut window)) = window_manager.get_mut_alias(id) else {
                             continue;
                         };
+
+                        if window.surface.is_none() {
+                            continue;
+                        }
 
                         let physical_size = window.state.physical_size();
                         let mut logical_size = window.state.logical_size();
@@ -935,10 +1035,14 @@ async fn run_instance<P>(
 
                         window.draw_preedit();
 
+                        let Some(surface) = &mut window.surface else {
+                            continue;
+                        };
+
                         let present_span = debug::present(id);
                         match current_compositor.present(
                             &mut window.renderer,
-                            &mut window.surface,
+                            surface,
                             window.state.viewport(),
                             window.state.background_color(),
                             || window.raw.pre_present_notify(),
@@ -981,11 +1085,11 @@ async fn run_instance<P>(
                                         );
 
                                         if matches!(error, compositor::SurfaceError::Lost) {
-                                            window.surface = current_compositor
-                                                .create_surface(window.raw.clone());
+                                            window.restore_surface(current_compositor);
+                                        } else {
+                                            window.configure_surface(current_compositor);
                                         }
 
-                                        window.configure_surface(current_compositor);
                                         window.raw.request_redraw();
                                     }
                                 }
@@ -997,6 +1101,7 @@ async fn run_instance<P>(
                         window_id,
                     } => {
                         if !is_daemon
+                            && !platform::IS_MOBILE
                             && matches!(window_event, winit::event::WindowEvent::Destroyed)
                             && !is_window_opening
                             && window_manager.is_empty()
@@ -1730,37 +1835,52 @@ fn run_action<'a, P, C>(
             backend::Action::Configure(settings, sender) => {
                 let shell = Shell::new(_proxy.clone());
 
-                let mut new_compositor = if let Some(window) = window_manager.first() {
-                    match runtime.block_on(C::new(
-                        settings,
-                        window.raw.clone(),
-                        window.raw.clone(),
-                        shell,
-                    )) {
+                let Some(raw) = window_manager.first().map(|window| window.raw.clone()) else {
+                    return;
+                };
+
+                // wgpu rejects a second surface for the same native window
+                for (_id, window) in window_manager.iter_mut() {
+                    window.release_surface();
+                }
+
+                let mut new_compositor =
+                    match runtime.block_on(C::new(settings, raw.clone(), raw, shell)) {
                         Ok(compositor) => compositor,
                         Err(error) => {
+                            if let Some(compositor) = compositor.as_mut() {
+                                for (_id, window) in window_manager.iter_mut() {
+                                    if !window.is_suspended {
+                                        window.restore_surface(compositor);
+                                    }
+                                }
+                            }
+
                             let _ = sender.send(Err(error));
                             return;
                         }
-                    }
-                } else {
-                    return;
-                };
+                    };
 
                 graphics::cache::invalidate_all();
 
                 window_manager.replace_with(|mut window| {
                     drop(window.renderer);
-                    drop(window.surface);
 
                     window.renderer = new_compositor.create_renderer(*renderer_settings);
-                    window.surface = new_compositor.create_surface(window.raw.clone());
-                    window.configure_surface(&mut new_compositor);
+
+                    // A suspended window gets its surface back on resume
+                    if !window.is_suspended {
+                        window.restore_surface(&mut new_compositor);
+                    }
 
                     window
                 });
 
                 *compositor = Some(new_compositor);
+
+                for (_id, window) in window_manager.iter_mut() {
+                    window.raw.request_redraw();
+                }
 
                 let _ = sender.send(Ok(()));
             }

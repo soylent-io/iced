@@ -47,6 +47,24 @@ pub enum Event {
     /// A window was unfocused.
     Unfocused,
 
+    /// The application went to the background and the window stopped
+    /// rendering.
+    ///
+    /// ## Platform-specific
+    ///
+    /// - **Android / iOS:** Sent before the render surface is released.
+    /// - **Desktop / Web:** Not sent.
+    Suspended,
+
+    /// The application came back to the foreground and the window renders
+    /// again.
+    ///
+    /// ## Platform-specific
+    ///
+    /// - **Android / iOS:** Sent after the render surface is restored.
+    /// - **Desktop / Web:** Not sent.
+    Resumed,
+
     /// A file is being hovered over the window.
     ///
     /// When the user hovers multiple files at once, this event will be emitted

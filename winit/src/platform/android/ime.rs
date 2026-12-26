@@ -3,6 +3,7 @@
 //! This part has no JNI, so that it is tested on the host.
 use crate::core::input_method::{InputMethod, Purpose};
 use crate::core::keyboard::key;
+use crate::platform::ime::utf16_range;
 
 use std::ops::Range;
 
@@ -53,11 +54,14 @@ impl Request {
         let (input_type, ime_options) = editor_info(*purpose);
 
         let (text, selection) = match surrounding {
-            Some(surrounding) => (
-                Some(surrounding.text.clone()),
-                utf16_offset(&surrounding.text, surrounding.selection.start)
-                    ..utf16_offset(&surrounding.text, surrounding.selection.end),
-            ),
+            Some(surrounding) => {
+                let selection = utf16_range(&surrounding.text, surrounding.selection.clone());
+
+                (
+                    Some(surrounding.text.clone()),
+                    selection.start as i32..selection.end as i32,
+                )
+            }
             None => (None, 0..0),
         };
 
@@ -114,18 +118,6 @@ pub fn editor_info(purpose: Purpose) -> (i32, i32) {
         Purpose::Phone => (TYPE_CLASS_PHONE, options),
         Purpose::Url => (TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_URI, options),
     }
-}
-
-/// Converts a byte offset of `text` into UTF-16 code units, rounding down to
-/// a character boundary.
-fn utf16_offset(text: &str, offset: usize) -> i32 {
-    let mut offset = offset.min(text.len());
-
-    while !text.is_char_boundary(offset) {
-        offset -= 1;
-    }
-
-    text[..offset].encode_utf16().count() as i32
 }
 
 #[cfg(test)]

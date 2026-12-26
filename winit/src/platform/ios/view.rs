@@ -1,15 +1,17 @@
 //! `IcedTextInputView`: a hidden `UIView` that takes the keyboard's input
 //! through `UITextInput`.
 #![allow(unsafe_code)]
-use super::ime::Document;
+use super::ime::{Change, Document};
 use super::text_input;
 
 use crate::core::Rectangle;
-use crate::core::input_method::Purpose;
+use crate::core::input_method::{Purpose, Surrounding};
 
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{
+    AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
     NSArray, NSAttributedStringKey, NSComparisonResult, NSDictionary, NSInteger, NSNotFound,
@@ -26,6 +28,7 @@ use objc2_ui_kit::{
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::Range;
+use std::ptr::NonNull;
 
 define_class!(
     // SAFETY: `UITextPosition` has no requirements for subclasses.
@@ -142,7 +145,7 @@ define_class!(
     unsafe impl UIKeyInput for IcedTextInputView {
         #[unsafe(method(hasText))]
         fn has_text(&self) -> bool {
-            true
+            self.ivars().document.borrow().has_text()
         }
 
         #[unsafe(method(insertText:))]
@@ -152,9 +155,9 @@ define_class!(
 
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
-            let edit = self.ivars().document.borrow_mut().delete_backward();
+            let edits = self.ivars().document.borrow_mut().delete_backward();
 
-            text_input::edit(edit);
+            text_input::edit(edits);
         }
     }
 
@@ -219,14 +222,28 @@ define_class!(
     unsafe impl UITextInput for IcedTextInputView {
         #[unsafe(method_id(textInRange:))]
         fn text_in_range(&self, range: &UITextRange) -> Option<Retained<NSString>> {
-            let text = self.ivars().document.borrow().text(self::range(range));
+            let document = self.ivars().document.borrow();
+            let text = document.text(self::range(range));
 
-            Some(NSString::from_str(&text))
+            // SAFETY: `text` is valid for `text.len()` UTF-16 code units.
+            Some(unsafe {
+                NSString::initWithCharacters_length(
+                    NSString::alloc(),
+                    NonNull::from(text).cast(),
+                    text.len(),
+                )
+            })
         }
 
         #[unsafe(method(replaceRange:withText:))]
-        fn replace_range(&self, _range: &UITextRange, text: &NSString) {
-            self.insert(text);
+        fn replace_range(&self, range: &UITextRange, text: &NSString) {
+            let edits = self
+                .ivars()
+                .document
+                .borrow_mut()
+                .replace(self::range(range), &text.to_string());
+
+            text_input::edit(edits);
         }
 
         #[unsafe(method_id(selectedTextRange))]
@@ -244,9 +261,7 @@ define_class!(
 
             let edit = self.ivars().document.borrow_mut().select(self::range(range));
 
-            if let Some(edit) = edit {
-                text_input::edit(edit);
-            }
+            text_input::edit(edit);
         }
 
         #[unsafe(method_id(markedTextRange))]
@@ -280,16 +295,14 @@ define_class!(
 
             let edit = self.ivars().document.borrow_mut().set_marked(&text, selection);
 
-            text_input::edit(edit);
+            text_input::edit([edit]);
         }
 
         #[unsafe(method(unmarkText))]
         fn unmark_text(&self) {
             let edit = self.ivars().document.borrow_mut().unmark();
 
-            if let Some(edit) = edit {
-                text_input::edit(edit);
-            }
+            text_input::edit(edit);
         }
 
         #[unsafe(method_id(beginningOfDocument))]
@@ -495,9 +508,37 @@ impl IcedTextInputView {
 
     /// Drops the marked text, telling UIKit.
     pub fn end_composition(&self) {
-        if self.ivars().document.borrow().marked().is_none() {
-            return;
+        if self.ivars().document.borrow().marked().is_some() {
+            self.change(Change::Text, Document::clear);
         }
+    }
+
+    /// Adopts iced's surrounding text, telling UIKit what changed.
+    pub fn sync(&self, surrounding: Option<&Surrounding>) {
+        let (document, change) = self.ivars().document.borrow().synced(surrounding);
+
+        self.change(change, |current| *current = document);
+    }
+
+    /// Changes the document from iced's side, telling UIKit around it.
+    fn change(&self, change: Change, apply: impl FnOnce(&mut Document)) {
+        type Notify =
+            fn(&ProtocolObject<dyn UITextInputDelegate>, Option<&ProtocolObject<dyn UITextInput>>);
+
+        let (will, did): (Notify, Notify) = match change {
+            Change::None => {
+                apply(&mut self.ivars().document.borrow_mut());
+                return;
+            }
+            Change::Selection => (
+                |delegate, input| delegate.selectionWillChange(input),
+                |delegate, input| delegate.selectionDidChange(input),
+            ),
+            Change::Text => (
+                |delegate, input| delegate.textWillChange(input),
+                |delegate, input| delegate.textDidChange(input),
+            ),
+        };
 
         let delegate = self
             .ivars()
@@ -505,16 +546,16 @@ impl IcedTextInputView {
             .borrow()
             .as_ref()
             .and_then(Weak::load);
-        let this = ProtocolObject::from_ref(self);
+        let this = Some(ProtocolObject::from_ref(self));
 
         if let Some(delegate) = &delegate {
-            delegate.textWillChange(Some(this));
+            will(delegate, this);
         }
 
-        self.ivars().document.borrow_mut().clear();
+        apply(&mut self.ivars().document.borrow_mut());
 
         if let Some(delegate) = &delegate {
-            delegate.textDidChange(Some(this));
+            did(delegate, this);
         }
     }
 
@@ -528,9 +569,9 @@ impl IcedTextInputView {
     }
 
     fn insert(&self, text: &NSString) {
-        let edit = self.ivars().document.borrow_mut().insert(text.to_string());
+        let edits = self.ivars().document.borrow_mut().insert(text.to_string());
 
-        text_input::edit(edit);
+        text_input::edit(edits);
     }
 
     fn position(

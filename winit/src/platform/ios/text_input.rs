@@ -24,6 +24,8 @@ struct State {
     sent: Option<InputMethod>,
     // A field gained focus, and the view is not first responder yet.
     wants_focus: bool,
+    // Whether the view shows iced's text, after iced took its edits.
+    is_synced: bool,
 }
 
 impl State {
@@ -52,14 +54,22 @@ thread_local! {
             is_woken: false,
             sent: None,
             wants_focus: false,
+            is_synced: false,
         })
     };
 }
 
-/// Queues an edit of UIKit.
-pub(super) fn edit(edit: Edit) {
+/// Queues edits of UIKit.
+pub(super) fn edit(edits: impl IntoIterator<Item = Edit>) {
+    let mut edits = edits.into_iter().peekable();
+
+    if edits.peek().is_none() {
+        return;
+    }
+
     STATE.with_borrow_mut(|state| {
-        state.session.edit(edit);
+        edits.for_each(|edit| state.session.edit(edit));
+        state.is_synced = false;
         state.wake();
     });
 }
@@ -104,12 +114,17 @@ pub fn request_input_method(
     let Some((wants_focus, is_pending, view)) = STATE.with_borrow_mut(|state| {
         state.session.set_window(id);
 
-        if state.sent.as_ref() == Some(input_method) && !state.wants_focus {
-            return None;
-        }
+        let was_enabled = if state.sent.as_ref() == Some(input_method) {
+            if !state.wants_focus && state.is_synced {
+                return None;
+            }
 
-        let previous = state.sent.replace(input_method.clone());
-        let was_enabled = previous.as_ref().is_some_and(InputMethod::is_enabled);
+            input_method.is_enabled()
+        } else {
+            let previous = state.sent.replace(input_method.clone());
+
+            previous.as_ref().is_some_and(InputMethod::is_enabled)
+        };
 
         if state
             .session
@@ -119,11 +134,10 @@ pub fn request_input_method(
             state.wake();
         }
 
-        Some((
-            state.wants_focus,
-            state.session.is_pending(),
-            state.view.clone(),
-        ))
+        let is_pending = state.session.is_pending();
+        state.is_synced = !is_pending;
+
+        Some((state.wants_focus, is_pending, state.view.clone()))
     }) else {
         return;
     };
@@ -133,7 +147,7 @@ pub fn request_input_method(
             cursor,
             purpose,
             preedit,
-            ..
+            surrounding,
         } => {
             // Retried on the next request while UIKit has no view.
             let Some(view) = view.or_else(|| attach(window)) else {
@@ -155,6 +169,11 @@ pub fn request_input_method(
                 // iced took every edit, yet shows no composition: the focus
                 // moved to another field. End the old composition.
                 view.end_composition();
+            }
+
+            // iced's text holds every edit now.
+            if !is_pending {
+                view.sync(surrounding.as_ref());
             }
         }
         InputMethod::Disabled => {

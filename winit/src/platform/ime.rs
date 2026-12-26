@@ -11,8 +11,10 @@ use std::ops::Range;
 /// An edit from the input method, as sent by the platform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
-    /// Delete `before` and `after` bytes around the selection, then replace
-    /// the selection with `text`, unless it is `None`.
+    /// Delete `before` and `after` bytes around the selection, then insert
+    /// `text`, unless it is `None`. The deletion keeps the selected text and
+    /// collapses the selection to its end; with nothing to delete, `text`
+    /// replaces the selection.
     Replace {
         before: usize,
         after: usize,
@@ -197,6 +199,16 @@ impl Composer {
             )));
         }
     }
+}
+
+/// Converts a byte range of `text` into UTF-16 code units, rounding down to
+/// character boundaries.
+pub fn utf16_range(text: &str, range: Range<usize>) -> Range<usize> {
+    let start = text.floor_char_boundary(range.start);
+    let end = text.floor_char_boundary(range.end).max(start);
+    let offset = text[..start].encode_utf16().count();
+
+    offset..offset + text[start..end].encode_utf16().count()
 }
 
 #[cfg(test)]

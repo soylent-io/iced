@@ -3,6 +3,7 @@ package rs.iced.android;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Build;
@@ -69,6 +70,9 @@ public final class IcedHelper {
                 });
 
         decor.requestApplyInsets();
+
+        Context application = activity.getApplicationContext();
+        application.registerComponentCallbacks(new TrimMemory(application, activity));
     }
 
     /**
@@ -159,6 +163,42 @@ public final class IcedHelper {
         }
 
         return length;
+    }
+
+    /**
+     * Forwards memory pressure to the native side: NativeActivity forwards
+     * {@code onLowMemory} but not {@code onTrimMemory}.
+     */
+    private static final class TrimMemory implements ComponentCallbacks2 {
+        private final Context application;
+        // Weak: the application outlives the activity.
+        private final java.lang.ref.WeakReference<Activity> activity;
+
+        TrimMemory(Context application, Activity activity) {
+            this.application = application;
+            this.activity = new java.lang.ref.WeakReference<>(activity);
+        }
+
+        @Override
+        public void onTrimMemory(int level) {
+            Activity activity = this.activity.get();
+
+            if (activity == null || activity.isDestroyed()) {
+                application.unregisterComponentCallbacks(this);
+                return;
+            }
+
+            // Only while visible: the shell has no surface in the background.
+            if (level >= TRIM_MEMORY_RUNNING_LOW && level < TRIM_MEMORY_UI_HIDDEN) {
+                activity.onLowMemory();
+            }
+        }
+
+        @Override
+        public void onLowMemory() {}
+
+        @Override
+        public void onConfigurationChanged(Configuration configuration) {}
     }
 
     /**

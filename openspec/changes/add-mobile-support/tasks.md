@@ -98,6 +98,7 @@ Build hosts:
 - [ ] 11.2 Measure activity destruction (Back to finish, then relaunch from the launcher). If `android_main` hangs or the app crashes, add the process-lifetime patch to the winit fork. Verify relaunch after Back works, and record the behaviour in `docs/mobile.md`.
 - [ ] 11.3 Verify that rotation and dark-mode toggles arrive as `ConfigChanged` with the D5 manifest. Counter keeps its value, and Home plus reopen keeps the same PID (`adb shell pidof`).
 - [ ] 11.4 Verify that `adb shell am send-trim-memory <pkg> RUNNING_CRITICAL` triggers `trim()` and rendering stays correct.
+  - Done: NativeActivity forwards only `onLowMemory`, so the helper turns `onTrimMemory` at the running levels (`RUNNING_LOW` to `RUNNING_CRITICAL`) into `onLowMemory`, which winit reports as `MemoryWarning`. Pending: the emulator check.
 
 ## 12. Android text input
 

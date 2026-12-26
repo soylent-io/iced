@@ -220,6 +220,8 @@ lyon_path = "1.0"
 mundy = { version = "0.2", default-features = false }
 nom = "8"
 objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-core-text = { version = "0.3", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std"] }
 num-traits = "0.2"

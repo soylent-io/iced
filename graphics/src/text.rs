@@ -151,13 +151,39 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
         #[allow(unused_mut)]
         let mut raw = cosmic_text::FontSystem::new_with_fonts(fonts);
 
+        // The sandbox may block fontdb's directory scan on iOS: load the
+        // font files of CoreText that the scan missed.
+        #[cfg(target_os = "ios")]
+        {
+            let db = raw.db_mut();
+
+            let scanned: HashSet<_> = db
+                .faces()
+                .filter_map(|face| match &face.source {
+                    cosmic_text::fontdb::Source::File(path) => Some(path.clone()),
+                    _ => None,
+                })
+                .collect();
+
+            for path in ios_system_fonts().difference(&scanned) {
+                let _ = db.load_font_source(cosmic_text::fontdb::Source::File(path.clone()));
+            }
+        }
+
         #[cfg(feature = "fira-sans")]
         raw.db_mut().set_sans_serif_family("Fira Sans");
 
-        #[cfg(target_os = "macos")]
+        // On iOS, SF, the system font, has private family names (".SF UI…")
+        // that change between releases, so the public Helvetica Neue stands
+        // in. CJK, Arabic and emoji resolve through cosmic-text's scan of all
+        // faces (PingFang, Geeza Pro, Apple Color Emoji), as its fallback
+        // lists on iOS are the Linux ones.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
-            #[cfg(not(feature = "fira-sans"))]
+            #[cfg(all(target_os = "macos", not(feature = "fira-sans")))]
             raw.db_mut().set_sans_serif_family(".SF NS");
+            #[cfg(all(target_os = "ios", not(feature = "fira-sans")))]
+            raw.db_mut().set_sans_serif_family("Helvetica Neue");
             raw.db_mut().set_serif_family("Times New Roman");
             raw.db_mut().set_monospace_family("Menlo");
         }
@@ -184,6 +210,40 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
             version: Version::default(),
         })
     })
+}
+
+/// Returns the font files of the available fonts of CoreText.
+///
+/// `CTFontManagerCopyAvailableFontURLs` is macOS-only, so the URLs come from
+/// the descriptors of the available fonts.
+#[cfg(target_os = "ios")]
+#[allow(unsafe_code)]
+fn ios_system_fonts() -> HashSet<std::path::PathBuf> {
+    use objc2_core_foundation::{CFArray, CFRetained, CFURL};
+    use objc2_core_text::{CTFontCollection, CTFontDescriptor, kCTFontURLAttribute};
+
+    // SAFETY: No options.
+    let collection = unsafe { CTFontCollection::from_available_fonts(None) };
+
+    // SAFETY: The collection is valid.
+    let Some(descriptors) = (unsafe { collection.matching_font_descriptors() }) else {
+        return HashSet::new();
+    };
+
+    // SAFETY: The array holds `CTFontDescriptor`s.
+    let descriptors =
+        unsafe { CFRetained::cast_unchecked::<CFArray<CTFontDescriptor>>(descriptors) };
+
+    // A font collection file has a descriptor per face.
+    descriptors
+        .into_iter()
+        .filter_map(|descriptor| {
+            // SAFETY: The attribute is a valid key.
+            let url = unsafe { descriptor.attribute(kCTFontURLAttribute) }?;
+
+            url.downcast::<CFURL>().ok()?.to_file_path()
+        })
+        .collect()
 }
 
 /// A set of system fonts.

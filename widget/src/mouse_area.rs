@@ -3,9 +3,9 @@ use crate::core::layout;
 use crate::core::mouse;
 use crate::core::overlay;
 use crate::core::renderer;
-use crate::core::touch;
 use crate::core::widget::{Meta, Operation, Tree, tree};
 use crate::core::{Event, Layout, Length, Point, Rectangle, Shell, Size, Vector, Widget};
+use crate::tap::Tap;
 
 /// Emit messages on mouse events.
 pub struct MouseArea<'a, Message, W = crate::Element<'a, Message>> {
@@ -26,6 +26,8 @@ pub struct MouseArea<'a, Message, W = crate::Element<'a, Message>> {
 
 impl<'a, Message, W> MouseArea<'a, Message, W> {
     /// The message to emit on a left button press.
+    ///
+    /// A touch emits it when the finger lifts, followed by the release.
     #[must_use]
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
@@ -126,6 +128,7 @@ struct State {
     bounds: Rectangle,
     cursor_position: Option<Point>,
     previous_click: Option<mouse::Click>,
+    tap: Tap,
 }
 
 impl<'a, Message, W> MouseArea<'a, Message, W> {
@@ -320,37 +323,46 @@ fn update<Message: Clone, W>(
         }
     }
 
+    // A touch presses, double clicks and releases on lift, so a drag can
+    // scroll instead
+    if let Event::Touch(_) = event
+        && (widget.on_press.is_some()
+            || widget.on_double_click.is_some()
+            || widget.on_release.is_some())
+    {
+        if state.tap.update(event, cursor, bounds, shell) {
+            if let Some(message) = widget.on_press.as_ref() {
+                shell.publish(message.clone());
+            }
+
+            let _ = double_click(widget, state, cursor_position, shell);
+
+            if let Some(message) = widget.on_release.as_ref() {
+                shell.publish(message.clone());
+            }
+        }
+
+        return;
+    }
+
     if !cursor.is_over(layout.bounds()) {
         return;
     }
 
     match event {
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        | Event::Touch(touch::Event::FingerPressed { .. }) => {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
             if let Some(message) = widget.on_press.as_ref() {
                 shell.publish(message.clone());
                 shell.capture_event();
             }
 
-            if let Some(position) = cursor_position
-                && let Some(message) = widget.on_double_click.as_ref()
-            {
-                let new_click =
-                    mouse::Click::new(position, mouse::Button::Left, state.previous_click);
-
-                if new_click.kind() == mouse::click::Kind::Double {
-                    shell.publish(message.clone());
-                }
-
-                state.previous_click = Some(new_click);
-
+            if double_click(widget, state, cursor_position, shell) {
                 // Even if this is not a double click, but the press is nevertheless
                 // processed by us and should not be popup to parent widgets.
                 shell.capture_event();
             }
         }
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-        | Event::Touch(touch::Event::FingerLifted { .. }) => {
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
             if let Some(message) = widget.on_release.as_ref() {
                 shell.publish(message.clone());
             }
@@ -385,4 +397,27 @@ fn update<Message: Clone, W>(
         }
         _ => {}
     }
+}
+
+/// Publishes `on_double_click` if a click at `position` completes a double
+/// click, and returns whether the [`MouseArea`] handles double clicks.
+fn double_click<Message: Clone, W>(
+    widget: &MouseArea<'_, Message, W>,
+    state: &mut State,
+    position: Option<Point>,
+    shell: &mut Shell<'_, Message>,
+) -> bool {
+    let (Some(position), Some(message)) = (position, widget.on_double_click.as_ref()) else {
+        return false;
+    };
+
+    let new_click = mouse::Click::new(position, mouse::Button::Left, state.previous_click);
+
+    if new_click.kind() == mouse::click::Kind::Double {
+        shell.publish(message.clone());
+    }
+
+    state.previous_click = Some(new_click);
+
+    true
 }

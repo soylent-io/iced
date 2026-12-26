@@ -43,11 +43,12 @@ Build hosts:
 
 ## 4. Touch interaction
 
-- [ ] 4.1 Clear `cursor_position` when the last finger lifts or is lost in `window/state.rs`. Verify with an `iced_test` case: a button is not hovered after a simulated tap.
-- [ ] 4.2 Add touch arms to `text_input` for focus, caret placement, unfocus on a tap outside, and drag-select when focused. Verify with `iced_test` tap scenarios from the touch-interaction spec.
-- [ ] 4.3 Do the same for `text_editor`. Verify with `iced_test` tap and caret scenarios.
-- [ ] 4.4 Audit tap vs. drag in `button`, `mouse_area`, `checkbox`, `toggler` and `pick_list` inside `scrollable`, and fix the slop handling. Verify with an `iced_test` case: a drag past the slop scrolls and produces no press message.
+- [x] 4.1 Clear `cursor_position` when the last finger lifts or is lost in `window/state.rs`. Verify with an `iced_test` case: a button is not hovered after a simulated tap.
+- [x] 4.2 Add touch arms to `text_input` for focus, caret placement, unfocus on a tap outside, and drag-select when focused. Verify with `iced_test` tap scenarios from the touch-interaction spec.
+- [x] 4.3 Do the same for `text_editor`. Verify with `iced_test` tap and caret scenarios.
+- [x] 4.4 Audit tap vs. drag in `button`, `mouse_area`, `checkbox`, `toggler` and `pick_list` inside `scrollable`, and fix the slop handling. Verify with an `iced_test` case: a drag past the slop scrolls and produces no press message.
 - [ ] 4.5 Add long-press word selection and the iced-drawn cut/copy/paste/select-all overlay. Verify with `iced_test` (long-press plus copy puts the word on the test clipboard), then manually on the iOS simulator with `todos`.
+  - Done: implementation and the `iced_test` cases (`widget/tests/touch.rs`). Pending: the simulator check with `todos`, after lane A's packaging.
 
 ## 5. Text input
 

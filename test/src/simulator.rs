@@ -1,5 +1,6 @@
 //! Run a simulation of your application without side effects.
 use crate::core;
+use crate::core::clipboard;
 use crate::core::event;
 use crate::core::font;
 use crate::core::keyboard;
@@ -7,6 +8,7 @@ use crate::core::mouse;
 use crate::core::shell;
 use crate::core::theme;
 use crate::core::time;
+use crate::core::touch;
 use crate::core::widget;
 use crate::core::window;
 use crate::core::{Event, Point, Settings, Size, SmolStr, Widget};
@@ -30,6 +32,7 @@ pub struct Simulator<'a, Message, Theme = core::Theme, Renderer = renderer::Rend
     size: Size,
     cursor: mouse::Cursor,
     messages: shell::Bus<Message>,
+    clipboard: Option<clipboard::Content>,
 }
 
 impl<'a, Message, Theme, Renderer> Simulator<'a, Message, Theme, Renderer>
@@ -91,6 +94,7 @@ where
             size,
             cursor: mouse::Cursor::Unavailable,
             messages: shell::Bus::new(),
+            clipboard: None,
         }
     }
 
@@ -143,6 +147,7 @@ where
             size: self.size,
             cursor: self.cursor,
             messages: self.messages,
+            clipboard: self.clipboard,
         }
     }
 
@@ -214,10 +219,13 @@ where
     }
 
     /// Simulates the given raw sequence of events in the [`Simulator`].
+    ///
+    /// Clipboard requests are fulfilled with the test clipboard of the
+    /// [`Simulator`]; see [`Self::clipboard`].
     pub fn simulate(&mut self, events: impl IntoIterator<Item = Event>) -> Vec<event::Status> {
         let events: Vec<Event> = events.into_iter().collect();
 
-        let (_state, statuses) = self.raw.update(
+        let (state, statuses) = self.raw.update(
             &window::Headless,
             &shell::Waker::noop(),
             &events,
@@ -226,7 +234,104 @@ where
             &mut self.messages,
         );
 
+        self.process(state);
+
         statuses
+    }
+
+    /// Simulates a finger pressing at the given position.
+    ///
+    /// The mouse cursor follows the finger, as in a real shell.
+    pub fn press_finger(&mut self, position: impl Into<Point>) -> event::Status {
+        let position = position.into();
+        self.point_at(position);
+
+        self.simulate_one(Event::Touch(touch::Event::FingerPressed {
+            id: FINGER,
+            position,
+        }))
+    }
+
+    /// Simulates the pressed finger moving to the given position.
+    pub fn move_finger(&mut self, position: impl Into<Point>) -> event::Status {
+        let position = position.into();
+        self.point_at(position);
+
+        self.simulate_one(Event::Touch(touch::Event::FingerMoved {
+            id: FINGER,
+            position,
+        }))
+    }
+
+    /// Simulates the pressed finger lifting at its current position.
+    ///
+    /// Afterwards, the mouse cursor is unavailable, as in a real shell once the
+    /// last finger lifts.
+    pub fn lift_finger(&mut self) -> event::Status {
+        let position = self.cursor.position().unwrap_or(Point::ORIGIN);
+
+        let status = self.simulate_one(Event::Touch(touch::Event::FingerLifted {
+            id: FINGER,
+            position,
+        }));
+
+        self.cursor = mouse::Cursor::Unavailable;
+
+        status
+    }
+
+    /// Simulates a tap (a finger press and lift) at the given position.
+    pub fn tap(&mut self, position: impl Into<Point>) -> event::Status {
+        let status = self.press_finger(position);
+
+        status.merge(self.lift_finger())
+    }
+
+    /// Returns the text in the test clipboard of the [`Simulator`], if any.
+    pub fn clipboard(&self) -> Option<&str> {
+        match self.clipboard.as_ref()? {
+            clipboard::Content::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Sets the text in the test clipboard of the [`Simulator`].
+    pub fn set_clipboard(&mut self, text: impl Into<String>) {
+        self.clipboard = Some(clipboard::Content::Text(text.into()));
+    }
+
+    fn simulate_one(&mut self, event: Event) -> event::Status {
+        self.simulate([event])
+            .first()
+            .copied()
+            .unwrap_or(event::Status::Ignored)
+    }
+
+    fn process(&mut self, state: user_interface::State) {
+        let user_interface::State::Updated {
+            clipboard: requests,
+            ..
+        } = state
+        else {
+            return;
+        };
+
+        if let Some(content) = requests.write {
+            self.clipboard = Some(content);
+        }
+
+        if !requests.reads.is_empty() {
+            let reads = requests.reads.iter().map(|_| {
+                Event::Clipboard(clipboard::Event::Read(
+                    self.clipboard
+                        .clone()
+                        .map(Arc::new)
+                        .ok_or(clipboard::Error::ContentNotAvailable),
+                ))
+            });
+
+            let _ = self.simulate(reads.collect::<Vec<_>>());
+        }
     }
 
     /// Draws the interface in the [`Simulator`] with the given theme.
@@ -235,7 +340,7 @@ where
     pub fn draw(&mut self, theme: &Theme) {
         let base = theme.base();
 
-        let _ = self.raw.update(
+        let (state, _) = self.raw.update(
             &window::Headless,
             &shell::Waker::noop(),
             &[Event::Window(window::Event::RedrawRequested(
@@ -245,6 +350,8 @@ where
             &mut self.renderer,
             &mut self.messages,
         );
+
+        self.process(state);
 
         self.raw.draw(
             &mut self.renderer,
@@ -384,6 +491,9 @@ impl Snapshot {
         .with_extension(extension)
     }
 }
+
+/// The finger used by the touch helpers of a [`Simulator`].
+const FINGER: touch::Finger = touch::Finger(0);
 
 /// Creates a new [`Simulator`].
 ///

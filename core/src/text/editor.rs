@@ -18,6 +18,10 @@ use crate::{
 use std::borrow::Cow;
 use std::sync::Arc;
 
+mod gesture;
+
+pub use gesture::MenuItem;
+
 /// A component that can be used by widgets to edit multi-line text.
 pub trait Editor: Sized + Default {
     /// Creates a new [`Editor`] laid out with the given text.
@@ -318,6 +322,9 @@ pub struct State {
     last_click: Option<mouse::Click>,
     is_dragging: bool,
     partial_scroll: f32,
+    touch: Option<gesture::Touch>,
+    outside_tap: Option<(touch::Finger, Point)>,
+    is_menu_open: bool,
 }
 
 impl State {
@@ -353,6 +360,10 @@ impl State {
                 Some(Update::Focus)
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
+                if let Some(update) = self.long_press(*now) {
+                    return Some(update);
+                }
+
                 let focus = self.focus.as_mut()?;
 
                 if !focus.is_window_focused {
@@ -386,6 +397,8 @@ impl State {
             }
             Event::Mouse(event) => match event {
                 mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                    self.is_menu_open = false;
+
                     if let Some(cursor_position) = cursor.position_in(bounds) {
                         let cursor_position =
                             cursor_position - Vector::new(padding.left, padding.top);
@@ -450,47 +463,7 @@ impl State {
                 }
                 _ => None,
             },
-            Event::Touch(event) => match event {
-                touch::Event::FingerPressed { .. } => {
-                    if let Some(cursor_position) = cursor.position_in(bounds) {
-                        let cursor_position =
-                            cursor_position - Vector::new(padding.left, padding.top);
-
-                        let click = mouse::Click::new(
-                            cursor_position,
-                            mouse::Button::Left,
-                            self.last_click,
-                        );
-
-                        self.focus = Some(Focus::now());
-                        self.last_click = Some(click);
-                        self.is_dragging = true;
-
-                        Some(Update::Action(Action::Click(
-                            click.position(),
-                            click.kind(),
-                        )))
-                    } else if self.focus.is_some() {
-                        self.focus = None;
-
-                        Some(Update::Unfocus)
-                    } else {
-                        None
-                    }
-                }
-                touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. } => {
-                    self.is_dragging = false;
-
-                    Some(Update::Release)
-                }
-                touch::Event::FingerMoved { .. } if self.is_dragging => {
-                    let position =
-                        cursor.position_in(bounds)? - Vector::new(padding.left, padding.top);
-
-                    Some(Update::Action(Action::Drag(position)))
-                }
-                touch::Event::FingerMoved { .. } => None,
-            },
+            Event::Touch(event) => self.touch(event, bounds, padding, cursor),
             Event::InputMethod(event) => match event {
                 input_method::Event::Opened | input_method::Event::Closed => {
                     let is_open = matches!(event, input_method::Event::Opened);
@@ -590,6 +563,8 @@ impl State {
                 }
 
                 let update = apply_binding(key_binding(key_press)?, editor, self);
+
+                self.is_menu_open = false;
 
                 if let Some(focus) = &mut self.focus {
                     focus.updated_at = Instant::now();
@@ -773,6 +748,7 @@ impl Focusable for State {
 
     fn unfocus(&mut self) {
         self.focus = None;
+        self.is_menu_open = false;
     }
 }
 
@@ -947,6 +923,8 @@ pub enum Update<Message> {
     Action(Action),
     /// The [`Editor`] just gained focus.
     Focus,
+    /// The event must be captured, with no other effect.
+    Capture,
     /// The [`Editor`] just lost focus.
     Unfocus,
     /// The [`Editor`] changed its [`InputMethod`].

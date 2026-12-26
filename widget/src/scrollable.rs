@@ -743,6 +743,24 @@ where
             if update.request_redraw {
                 shell.request_redraw();
             }
+
+            if let Some((id, position)) = update.cancel_touch {
+                let viewport =
+                    bounds.intersection(viewport).unwrap_or_default() + state.last_translation;
+
+                self.content.update(
+                    content_tree,
+                    &Event::Touch(touch::Event::FingerLost {
+                        id,
+                        position: position + state.last_translation,
+                    }),
+                    content_layout,
+                    mouse::Cursor::Unavailable,
+                    renderer,
+                    shell,
+                    &viewport,
+                );
+            }
         }
 
         let status = if let Some(axis) = state.interaction.axis() {
@@ -1221,6 +1239,10 @@ struct Update {
 
     /// Whether a redraw must be requested
     request_redraw: bool,
+
+    /// The finger whose press the content must forget, because it turned into
+    /// a scroll
+    cancel_touch: Option<(touch::Finger, Point)>,
 }
 
 #[derive(Debug, Clone)]
@@ -1254,6 +1276,12 @@ struct Segment {
 enum Interaction {
     None,
     ScrollerGrabbed(Axis, f32),
+    /// A finger pressed on content that captured the press; it scrolls once
+    /// it moves past [`touch::TAP_SLOP`].
+    TouchPending {
+        id: touch::Finger,
+        origin: Point,
+    },
     TouchScrolling(Point),
     AutoScrolling {
         origin: Point,
@@ -2934,6 +2962,61 @@ impl State {
         ) {
             self.interaction = Interaction::None;
             return update;
+        }
+
+        // A press captured by the content (e.g. a button) still scrolls once
+        // the finger moves past the slop; the content then forgets the press
+        match (event, self.interaction) {
+            (Event::Touch(touch::Event::FingerPressed { id, .. }), Interaction::None)
+                if is_event_captured =>
+            {
+                if let Some(origin) = cursor_over_scrollable {
+                    self.interaction = Interaction::TouchPending { id: *id, origin };
+                }
+
+                return update;
+            }
+            (
+                Event::Touch(touch::Event::FingerMoved { id, .. }),
+                Interaction::TouchPending {
+                    id: pending,
+                    origin,
+                },
+            ) if *id == pending => {
+                // The content consumes the drag (e.g. a text selection)
+                if is_event_captured {
+                    self.interaction = Interaction::None;
+                    return update;
+                }
+
+                let Some(position) = cursor.position() else {
+                    return update;
+                };
+
+                // Only movement this scrollable can follow turns into a scroll;
+                // any other is left to an enclosing one
+                let moved = position - origin;
+                let moved = Vector::new(
+                    if direction.horizontal().is_some() && content.width > bounds.width {
+                        moved.x
+                    } else {
+                        0.0
+                    },
+                    if direction.vertical().is_some() && content.height > bounds.height {
+                        moved.y
+                    } else {
+                        0.0
+                    },
+                );
+
+                if moved.x.hypot(moved.y) <= touch::TAP_SLOP {
+                    return update;
+                }
+
+                self.interaction = Interaction::TouchScrolling(origin);
+                update.cancel_touch = Some((pending, position));
+            }
+            _ => {}
         }
 
         if is_event_captured {

@@ -29,6 +29,15 @@ Rebase at least every two weeks:
 - `winit/src/platform/`: lifecycle and, later, IME, insets and services.
 - `core/src/window/settings/mobile.rs`
 
+## Fork files used on desktop too
+
+Touch support is not cfg-gated, so these new files build everywhere:
+
+- `core/src/text/editor/gesture.rs`: touch gestures and the edit menu state of
+  an editor.
+- `widget/src/tap.rs`: `Tap`, a press that fires when the finger lifts.
+- `widget/src/overlay/edit_menu.rs`: the cut/copy/paste/select-all menu.
+
 ## Hooks in shared files
 
 | File | Hook |
@@ -47,4 +56,14 @@ Rebase at least every two weeks:
 | `core/src/window/settings.rs` | `settings/mobile.rs` module for android and ios. |
 | `core/src/window/event.rs` | `Event::Suspended` and `Event::Resumed`. |
 | `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. |
-| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. |
+| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss check before redraw; new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `backend::Action::Configure` drops surfaces before creating the compositor, restores the unsuspended ones and redraws. `clear_lifted_cursor` after an event batch. |
+| `winit/src/window/state.rs` | `Fingers` tracking; `clear_lifted_cursor`. |
+| `core/src/touch.rs` | `TAP_SLOP` and `LONG_PRESS`. |
+| `core/src/text/editor.rs` | `gesture` module; touch and menu fields in `State`; the touch arm calls `State::touch`; `long_press` first in `RedrawRequested`; the menu closes on mouse press, key press and `unfocus`; `Update::Capture`. |
+| `core/src/text/input.rs` | The nested `apply` is the module-level `apply_update`, with `Update::Capture`; `apply` and the edit menu methods. |
+| `widget/src/text_input.rs`, `widget/src/text_editor.rs` | `overlay` shows the edit menu; `menu_pressed` in `State`; `publish` / `apply_update` are module-level. |
+| `widget/src/checkbox.rs`, `widget/src/toggler.rs` | `State` holds the paragraph and a `Tap`; presses go through `Tap::press`. |
+| `widget/src/pick_list.rs`, `widget/src/overlay/menu.rs`, `widget/src/mouse_area.rs` | A `Tap` makes touch fire on lift. |
+| `widget/src/scrollable.rs` | `Interaction::TouchPending`: a press the content captured scrolls past `TAP_SLOP` and the content gets `FingerLost`. |
+| `widget/src/lib.rs`, `widget/src/overlay.rs` | `tap` and `edit_menu` modules. |
+| `test/src/simulator.rs` | Finger helpers and a test clipboard. |

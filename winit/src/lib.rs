@@ -1212,6 +1212,10 @@ async fn run_instance<P>(
                                     &mut messages,
                                 );
 
+                            if window.state.clear_lifted_cursor() {
+                                window.raw.request_redraw();
+                            }
+
                             #[cfg(feature = "unconditional-rendering")]
                             window.request_redraw(window::RedrawRequest::NextFrame);
 

@@ -34,6 +34,7 @@ use crate::core::alignment;
 use crate::core::clipboard;
 use crate::core::layout::{self, Layout};
 use crate::core::mouse;
+use crate::core::overlay;
 use crate::core::renderer;
 use crate::core::text::editor::{self, Editor as _};
 use crate::core::text::highlighter;
@@ -44,7 +45,9 @@ use crate::core::widget::{self, Widget};
 use crate::core::window;
 use crate::core::{
     Background, Border, Color, Event, Font, Length, Padding, Pixels, Rectangle, Shell, Size, Theme,
+    Vector,
 };
+use crate::overlay::edit_menu::{self, EditMenu};
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -314,6 +317,7 @@ struct State<Parser: text::Parser> {
     parser: RefCell<Parser>,
     parser_settings: Parser::Settings,
     last_theme: RefCell<Option<String>>,
+    menu_pressed: Option<edit_menu::MenuItem>,
 }
 
 impl<Parser, Message, Theme, Renderer> widget::Meta
@@ -342,6 +346,7 @@ where
             parser: RefCell::new(Parser::new(&self.parser_settings)),
             parser_settings: self.parser_settings.clone(),
             last_theme: RefCell::new(None),
+            menu_pressed: None,
         })
     }
 
@@ -401,43 +406,6 @@ where
         let is_redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_now)),);
 
         let editor = &self.content.0.borrow().editor;
-
-        fn apply_update<Message>(
-            update: editor::Update<Message>,
-            shell: &mut Shell<'_, Message>,
-            on_edit: &impl Fn(editor::Action) -> Message,
-        ) {
-            match update {
-                editor::Update::Action(action) => {
-                    shell.publish(on_edit(action));
-                    shell.capture_event();
-                }
-                editor::Update::Release => {}
-                editor::Update::Custom(message) => {
-                    shell.publish(message);
-                    shell.capture_event();
-                }
-                editor::Update::Sequence(updates) => {
-                    for update in updates {
-                        apply_update(update, shell, on_edit);
-                    }
-                }
-                editor::Update::Copy(content) => {
-                    shell.write_clipboard(clipboard::Content::Text(content));
-                    shell.capture_event();
-                }
-                editor::Update::Paste => {
-                    shell.read_clipboard(clipboard::Kind::Text);
-                    shell.capture_event();
-                }
-                editor::Update::RedrawAt(at) => {
-                    shell.request_redraw_at(at);
-                }
-                editor::Update::Focus | editor::Update::Unfocus | editor::Update::InputMethod => {
-                    shell.request_redraw();
-                }
-            }
-        }
 
         if let Some(update) = state.editor.update(
             &self.content.0.borrow().editor,
@@ -591,6 +559,71 @@ where
         }
     }
 
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut widget::Tree,
+        layout: Layout,
+        renderer: &Renderer,
+        _viewport: &Rectangle,
+        translation: Vector,
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let Some(on_edit) = self.on_edit.as_deref() else {
+            return Vec::new();
+        };
+
+        let state = tree.state.downcast_mut::<State<Parser>>();
+
+        if !state.editor.is_menu_open() {
+            state.menu_pressed = None;
+            return Vec::new();
+        }
+
+        let (anchor, items) = {
+            let internal = self.content.0.borrow();
+
+            let Some(anchor) = state.editor.selection_bounds(
+                &internal.editor,
+                layout.bounds().shrink(self.padding).position(),
+            ) else {
+                return Vec::new();
+            };
+
+            (anchor, state.editor.menu_items(&internal.editor, true))
+        };
+
+        let content = self.content;
+        let class = &self.class;
+        let State {
+            editor,
+            menu_pressed,
+            ..
+        } = state;
+
+        EditMenu::new(
+            &items,
+            anchor + translation,
+            window,
+            renderer,
+            menu_pressed,
+            move |item, shell| {
+                let update = editor.menu_item(&content.0.borrow().editor, item);
+
+                if let Some(update) = update {
+                    apply_update(update, shell, &on_edit);
+                }
+            },
+            move |theme: &Theme| {
+                let style = theme.style(class, Status::Focused { is_hovered: false });
+
+                edit_menu::Style::new(style.value, style.background)
+            },
+        )
+        .map(EditMenu::overlay)
+        .into_iter()
+        .collect()
+    }
+
     fn operate(
         &mut self,
         tree: &mut widget::Tree,
@@ -607,6 +640,46 @@ where
             layout.bounds(),
             &mut self.content.0.borrow_mut().editor,
         );
+    }
+}
+
+fn apply_update<Message>(
+    update: editor::Update<Message>,
+    shell: &mut Shell<'_, Message>,
+    on_edit: &impl Fn(editor::Action) -> Message,
+) {
+    match update {
+        editor::Update::Action(action) => {
+            shell.publish(on_edit(action));
+            shell.capture_event();
+        }
+        editor::Update::Release => {}
+        editor::Update::Capture => {
+            shell.capture_event();
+        }
+        editor::Update::Custom(message) => {
+            shell.publish(message);
+            shell.capture_event();
+        }
+        editor::Update::Sequence(updates) => {
+            for update in updates {
+                apply_update(update, shell, on_edit);
+            }
+        }
+        editor::Update::Copy(content) => {
+            shell.write_clipboard(clipboard::Content::Text(content));
+            shell.capture_event();
+        }
+        editor::Update::Paste => {
+            shell.read_clipboard(clipboard::Kind::Text);
+            shell.capture_event();
+        }
+        editor::Update::RedrawAt(at) => {
+            shell.request_redraw_at(at);
+        }
+        editor::Update::Focus | editor::Update::Unfocus | editor::Update::InputMethod => {
+            shell.request_redraw();
+        }
     }
 }
 

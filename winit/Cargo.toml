@@ -50,6 +50,11 @@ web-sys.workspace = true
 web-sys.features = ["Document", "Window", "HtmlCanvasElement"]
 wasm-bindgen-futures.workspace = true
 
+# `iced_check_android` type-checks the Android code on a host:
+# RUSTFLAGS="--cfg iced_check_android" cargo check -p iced_winit
+[target.'cfg(any(target_os = "android", iced_check_android))'.dependencies]
+jni.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 mundy.workspace = true
 mundy.optional = true

@@ -398,6 +398,11 @@ where
     }
 
     fn enable_ime(&mut self, cursor: Rectangle, purpose: input_method::Purpose) {
+        // The platform drives the input method.
+        if cfg!(any(target_os = "android", iced_check_android)) {
+            return;
+        }
+
         if self.ime_state.is_none() {
             self.raw.set_ime_allowed(true);
         }

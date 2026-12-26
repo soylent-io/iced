@@ -2490,6 +2490,7 @@ dependencies = [
  "iced_debug",
  "iced_program",
  "iced_runtime",
+ "jni",
  "log",
  "mundy",
  "rustc-hash 2.1.3",

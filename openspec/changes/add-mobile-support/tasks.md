@@ -102,8 +102,11 @@ Build hosts:
 ## 12. Android text input
 
 - [ ] 12.1 Add the Java helper (`IcedInputView`, `InputConnection`, `Editable`) and the `build.rs` `javac`/`d8` step with an `ANDROID_HOME` error message. Verify the `.dex` is embedded and the class loads at startup (logcat).
+  - Done: `winit/src/platform/android/IcedHelper.java` (input view, `InputConnection`, `Editable`), the `javac`/`d8` step in `winit/build.rs` (Android targets only), and loading through `InMemoryDexClassLoader` with `RegisterNatives`. Checked on the host: `RUSTFLAGS="--cfg iced_check_android" cargo check -p iced_winit`, and `javac` against stubs of the Android API. `cargo ndk -t arm64-v8a -t x86_64 check -p iced_winit -p iced` passes on acola-builder-linux, building and embedding the dex (javac `--release 17`, d8 35). Pending: the logcat check on the emulator.
 - [ ] 12.2 Wire Android IME: show/hide on enable/disable; commit, compose, delete-surrounding and editor-action callbacks through `EventLoopProxy`; `surrounding` sync via `runOnUiThread`; and `EditorInfo` from purpose and submit. Verify on the emulator with `todos`: Gboard typing, the autocorrect "teh " → "the ", Japanese composition, a password field without suggestions, the number keyboard, and the action key submitting.
+  - Done: the bridge in `winit/src/platform/android/`, with host tests of the edit mapping (`ime.rs`) and of the resulting event sequences on `text_input` (`widget/tests/platform_ime.rs`). The helper ignores iced's state until iced has applied the edits it sent. Differences from D6: iced_core has no submit flag, so the action key is always `IME_ACTION_DONE` and sends Enter; caret moves requested by the input method are reverted, since iced has no API for them. Pending: the emulator checks.
 - [ ] 12.3 Handle keyboard dismissal (unfocus) and the emulator's host keyboard. Verify both spec scenarios on the emulator.
+  - Done: a keyboard hidden by the user (ime insets, API 30+) unfocuses the field; hardware keys reach iced through winit's key events. Pending: the emulator checks.
 
 ## 13. Android safe area
 

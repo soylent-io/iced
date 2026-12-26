@@ -5,11 +5,11 @@ use crate::Control;
 
 use std::collections::VecDeque;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", iced_check_android, test))]
 pub mod android;
 
 #[cfg(target_os = "android")]
-pub(crate) use android::configure_event_loop;
+pub(crate) use android::entry::configure_event_loop;
 
 /// Prepares the event loop for the platform.
 #[cfg(not(target_os = "android"))]

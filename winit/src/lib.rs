@@ -35,7 +35,7 @@ mod proxy;
 mod window;
 
 #[cfg(target_os = "android")]
-pub use platform::android;
+pub use platform::android::entry as android;
 
 pub use clipboard::Clipboard;
 pub use error::Error;
@@ -182,6 +182,9 @@ where
 
     impl<Message> winit::application::ApplicationHandler<Action<Message>> for Runner<Message> {
         fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            #[cfg(target_os = "android")]
+            platform::android::resumed(event_loop);
+
             if let Some(sender) = self.system_theme.take() {
                 let _ = sender.send(
                     event_loop
@@ -569,6 +572,17 @@ async fn run_instance<P>(
     let mut system_theme = _system_theme.try_recv().ok().flatten().unwrap_or_default();
 
     log::info!("System theme: {system_theme:?}");
+
+    #[cfg(any(target_os = "android", iced_check_android))]
+    runtime.run(
+        platform::android::signals()
+            .map(|signal| match signal {
+                platform::android::Signal::Wake => {
+                    Action::Window(runtime::window::Action::RedrawAll)
+                }
+            })
+            .boxed(),
+    );
 
     'next_event: loop {
         // Empty the queue if possible
@@ -1025,6 +1039,10 @@ async fn run_instance<P>(
                         } = state
                         {
                             window.request_redraw(redraw_request);
+
+                            #[cfg(any(target_os = "android", iced_check_android))]
+                            platform::android::request_input_method(id, &input_method);
+
                             window.request_input_method(input_method);
                             window.update_mouse(mouse_interaction);
 
@@ -1175,6 +1193,19 @@ async fn run_instance<P>(
                         if actions > 0 {
                             proxy.free_slots(actions);
                             actions = 0;
+                        }
+
+                        // The user dismissed the keyboard: unfocus the field.
+                        #[cfg(any(target_os = "android", iced_check_android))]
+                        if let Some(id) = platform::android::drain(&mut events)
+                            && let Some(window) = window_manager.get_mut(id)
+                            && let Some(ui) = user_interfaces.get_mut(&id)
+                        {
+                            ui.operate(
+                                &window.renderer,
+                                &mut operation::focusable::unfocus::<()>(),
+                            );
+                            window.raw.request_redraw();
                         }
 
                         if events.is_empty() && messages.is_empty() && window_manager.is_idle() {

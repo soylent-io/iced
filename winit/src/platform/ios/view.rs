@@ -589,12 +589,17 @@ impl IcedTextInputView {
         }
     }
 
-    /// Hides the keyboard of an unfocused field.
+    /// Hides the keyboard of an unfocused field, also one that winit's view,
+    /// the parent, shows through `UIKeyInput`: iced never uses that one.
     pub fn unfocus(&self) {
-        self.ivars().document.borrow_mut().clear();
-
         if self.isFirstResponder() {
+            self.ivars().document.borrow_mut().clear();
+
             let _ = self.resignFirstResponder();
+        }
+
+        if let Some(parent) = self.superview() {
+            resign_keyboard(&parent);
         }
     }
 
@@ -704,5 +709,15 @@ impl IcedTextInputView {
         } else {
             other
         }
+    }
+}
+
+/// Hides the keyboard that winit's view shows as first responder: it adopts
+/// `UIKeyInput`, which iced never uses.
+pub fn resign_keyboard(winit_view: &UIView) {
+    if winit_view.isFirstResponder() {
+        log::debug!("Resigning winit's view, which held the keyboard");
+
+        let _ = winit_view.resignFirstResponder();
     }
 }

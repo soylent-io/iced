@@ -1,7 +1,7 @@
 //! The text input bridge: `IcedTextInputView` reports UIKit's edits here,
 //! and they wake the event loop, which takes them with [`drain`].
 #![allow(unsafe_code)]
-use super::view::IcedTextInputView;
+use super::view::{IcedTextInputView, resign_keyboard};
 
 use crate::core::window;
 use crate::core::{self, InputMethod};
@@ -115,7 +115,9 @@ pub fn request_input_method(
         state.session.set_window(id);
 
         let was_enabled = if state.sent.as_ref() == Some(input_method) {
-            if !state.wants_focus && state.is_synced {
+            // A disabled request always reaches the view: UIKit may have
+            // kept or brought back a keyboard, whose frame change redraws.
+            if input_method.is_enabled() && !state.wants_focus && state.is_synced {
                 return None;
             }
 
@@ -176,24 +178,32 @@ pub fn request_input_method(
                 view.sync(surrounding.as_ref());
             }
         }
-        InputMethod::Disabled => {
-            if let Some(view) = view {
-                view.unfocus();
+        InputMethod::Disabled => match view {
+            Some(view) => view.unfocus(),
+            // No field was focused yet, but winit's view may hold a keyboard.
+            None => {
+                if let Some(parent) = winit_view(window) {
+                    resign_keyboard(&parent);
+                }
             }
-        }
+        },
     }
 }
 
-/// Adds an `IcedTextInputView` to the view of the window.
-fn attach(window: &winit::window::Window) -> Option<Retained<IcedTextInputView>> {
-    let mtm = MainThreadMarker::new()?;
-
+/// Returns the `UIView` of the window.
+fn winit_view(window: &winit::window::Window) -> Option<Retained<UIView>> {
     let RawWindowHandle::UiKit(handle) = window.window_handle().ok()?.as_raw() else {
         return None;
     };
 
     // SAFETY: winit's handle points to its `UIView`, which the window keeps.
-    let parent = unsafe { Retained::retain(handle.ui_view.as_ptr().cast::<UIView>()) }?;
+    unsafe { Retained::retain(handle.ui_view.as_ptr().cast::<UIView>()) }
+}
+
+/// Adds an `IcedTextInputView` to the view of the window.
+fn attach(window: &winit::window::Window) -> Option<Retained<IcedTextInputView>> {
+    let mtm = MainThreadMarker::new()?;
+    let parent = winit_view(window)?;
     let view = IcedTextInputView::new(mtm, &parent);
 
     STATE.with_borrow_mut(|state| state.view = Some(view.clone()));

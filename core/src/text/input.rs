@@ -137,131 +137,86 @@ impl<R: text::Renderer> Input<R> {
         shell: &mut Shell<'_, Message>,
         key_binding: impl Fn(editor::KeyPress) -> Option<editor::Binding<Message>>,
     ) -> Option<Edit> {
-        fn apply<Message>(
-            editor: &mut impl Editor,
-            shell: &mut Shell<'_, Message>,
-            update: editor::Update<Message>,
-            is_multiline: bool,
-        ) -> Option<Edit> {
-            match update {
-                editor::Update::Action(action) => {
-                    let (action, is_paste) = match action {
-                        editor::Action::Edit(editor::Edit::Enter)
-                        | editor::Action::Move(editor::Motion::Up)
-                        | editor::Action::Move(editor::Motion::Down)
-                            if !is_multiline =>
-                        {
-                            return None;
-                        }
-                        editor::Action::Edit(editor::Edit::Paste(text)) => (
-                            editor::Action::Edit(editor::Edit::Paste(if !is_multiline {
-                                Arc::new(text.lines().collect())
-                            } else {
-                                text
-                            })),
-                            true,
-                        ),
-                        _ => (action, false),
-                    };
-
-                    let is_edit = action.is_edit();
-
-                    editor.perform(action);
-                    shell.capture_event();
-
-                    if is_edit && is_multiline {
-                        shell.invalidate_layout();
-                    } else {
-                        shell.request_redraw();
-                    }
-
-                    return is_edit.then_some(Edit {
-                        has_pasted: is_paste,
-                    });
-                }
-                editor::Update::Focus | editor::Update::InputMethod => {
-                    shell.request_redraw();
-                    shell.capture_event();
-                }
-                editor::Update::Capture => {
-                    shell.capture_event();
-                }
-                editor::Update::Unfocus => {
-                    shell.request_redraw();
-                }
-                editor::Update::Release => {}
-                editor::Update::Copy(text) => {
-                    shell.write_clipboard(text);
-                    shell.capture_event();
-                }
-                editor::Update::Paste => {
-                    shell.read_clipboard(clipboard::Kind::Text);
-                    shell.capture_event();
-                }
-                editor::Update::RedrawAt(at) => {
-                    shell.request_redraw_at(at);
-                }
-                editor::Update::Custom(message) => {
-                    shell.publish(message);
-                    shell.capture_event();
-                }
-                editor::Update::Sequence(updates) => {
-                    let mut edit: Option<Edit> = None;
-
-                    for update in updates {
-                        if let Some(new_edit) = apply(editor, shell, update, is_multiline) {
-                            edit = Some(Edit {
-                                has_pasted: edit.unwrap_or_default().has_pasted
-                                    || new_edit.has_pasted,
-                            });
-                        }
-                    }
-
-                    return edit;
-                }
-            }
-
-            None
-        }
-
         let editor = self.secure.as_ref().unwrap_or(&self.editor);
 
         let update = self
             .state
             .update(editor, event, bounds, self.padding, cursor, key_binding)?;
 
+        self.apply(update, shell)
+    }
+
+    /// Returns whether the edit menu of the [`Input`] is open.
+    pub fn is_menu_open(&self) -> bool {
+        self.state.is_menu_open()
+    }
+
+    /// Returns the bounds of the selection, or of the caret, of the [`Input`]
+    /// with the given `bounds`, where its edit menu is placed.
+    pub fn selection_bounds(&self, bounds: Rectangle) -> Option<Rectangle> {
+        let editor = self.secure.as_ref().unwrap_or(&self.editor);
+
+        self.state
+            .selection_bounds(editor, bounds.shrink(self.padding).position())
+    }
+
+    /// Returns the items of the edit menu of the [`Input`].
+    ///
+    /// Secure inputs never offer cut and copy.
+    pub fn menu_items(&self) -> Vec<editor::MenuItem> {
+        let editor = self.secure.as_ref().unwrap_or(&self.editor);
+        let mut items = self.state.menu_items(editor);
+
+        if self.secure.is_some() {
+            items.retain(|item| !matches!(item, editor::MenuItem::Cut | editor::MenuItem::Copy));
+        }
+
+        items
+    }
+
+    /// Performs the given [`editor::MenuItem`] in the [`Input`].
+    pub fn menu_item<Message>(
+        &mut self,
+        item: editor::MenuItem,
+        shell: &mut Shell<'_, Message>,
+    ) -> Option<Edit> {
+        let editor = self.secure.as_ref().unwrap_or(&self.editor);
+        let update = self.state.menu_item(editor, item)?;
+
+        self.apply(update, shell)
+    }
+
+    fn apply<Message>(
+        &mut self,
+        update: editor::Update<Message>,
+        shell: &mut Shell<'_, Message>,
+    ) -> Option<Edit> {
+        // In a secure input, clicks in a sequence (e.g. a touch press) must
+        // move the cursor of the value one by one
+        if self.secure.is_some()
+            && let editor::Update::Sequence(updates) = update
+        {
+            return updates.into_iter().fold(None, |edit, update| {
+                Edit::merge(edit, self.apply(update, shell))
+            });
+        }
+
         if let Some(secure) = &mut self.secure {
-            fn apply_secure<Message>(
-                editor: &mut impl Editor,
-                update: &editor::Update<Message>,
-                is_multiline: bool,
-            ) {
-                match update {
-                    editor::Update::Action(action) => {
-                        let action = match action {
-                            editor::Action::Edit(editor::Edit::Insert(_)) => {
-                                editor::Action::Edit(editor::Edit::Insert(SECURE_CHAR))
-                            }
-                            editor::Action::Edit(editor::Edit::Paste(text)) => {
-                                let text = protect(text, is_multiline);
-
-                                editor::Action::Edit(editor::Edit::Paste(Arc::new(text)))
-                            }
-                            action => action.clone(),
-                        };
-
-                        editor.perform(action);
+            if let editor::Update::Action(action) = &update {
+                let action = match action {
+                    editor::Action::Edit(editor::Edit::Insert(_)) => {
+                        editor::Action::Edit(editor::Edit::Insert(SECURE_CHAR))
                     }
-                    editor::Update::Sequence(updates) => {
-                        for update in updates {
-                            apply_secure(editor, update, is_multiline);
-                        }
+                    editor::Action::Edit(editor::Edit::Paste(text)) => {
+                        let text = protect(text, self.multiline.is_some());
+
+                        editor::Action::Edit(editor::Edit::Paste(Arc::new(text)))
                     }
-                    _ => {}
-                }
+                    action => action.clone(),
+                };
+
+                secure.perform(action);
             }
-
-            apply_secure(secure, &update, self.multiline.is_some());
 
             match &update {
                 editor::Update::Action(action) if !action.is_edit() => {
@@ -295,10 +250,10 @@ impl<R: text::Renderer> Input<R> {
 
                     None
                 }
-                _ => apply(&mut self.editor, shell, update, self.multiline.is_some()),
+                _ => apply_update(&mut self.editor, shell, update, self.multiline.is_some()),
             }
         } else {
-            apply(&mut self.editor, shell, update, self.multiline.is_some())
+            apply_update(&mut self.editor, shell, update, self.multiline.is_some())
         }
     }
 
@@ -406,6 +361,95 @@ impl<R: text::Renderer> TextInput for Input<R> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Edit {
     pub has_pasted: bool,
+}
+
+impl Edit {
+    fn merge(edit: Option<Self>, new_edit: Option<Self>) -> Option<Self> {
+        match (edit, new_edit) {
+            (Some(edit), Some(new_edit)) => Some(Self {
+                has_pasted: edit.has_pasted || new_edit.has_pasted,
+            }),
+            (edit, new_edit) => edit.or(new_edit),
+        }
+    }
+}
+
+fn apply_update<Message>(
+    editor: &mut impl Editor,
+    shell: &mut Shell<'_, Message>,
+    update: editor::Update<Message>,
+    is_multiline: bool,
+) -> Option<Edit> {
+    match update {
+        editor::Update::Action(action) => {
+            let (action, is_paste) = match action {
+                editor::Action::Edit(editor::Edit::Enter)
+                | editor::Action::Move(editor::Motion::Up)
+                | editor::Action::Move(editor::Motion::Down)
+                    if !is_multiline =>
+                {
+                    return None;
+                }
+                editor::Action::Edit(editor::Edit::Paste(text)) => (
+                    editor::Action::Edit(editor::Edit::Paste(if !is_multiline {
+                        Arc::new(text.lines().collect())
+                    } else {
+                        text
+                    })),
+                    true,
+                ),
+                _ => (action, false),
+            };
+
+            let is_edit = action.is_edit();
+
+            editor.perform(action);
+            shell.capture_event();
+
+            if is_edit && is_multiline {
+                shell.invalidate_layout();
+            } else {
+                shell.request_redraw();
+            }
+
+            return is_edit.then_some(Edit {
+                has_pasted: is_paste,
+            });
+        }
+        editor::Update::Focus | editor::Update::InputMethod => {
+            shell.request_redraw();
+            shell.capture_event();
+        }
+        editor::Update::Capture => {
+            shell.capture_event();
+        }
+        editor::Update::Unfocus => {
+            shell.request_redraw();
+        }
+        editor::Update::Release => {}
+        editor::Update::Copy(text) => {
+            shell.write_clipboard(text);
+            shell.capture_event();
+        }
+        editor::Update::Paste => {
+            shell.read_clipboard(clipboard::Kind::Text);
+            shell.capture_event();
+        }
+        editor::Update::RedrawAt(at) => {
+            shell.request_redraw_at(at);
+        }
+        editor::Update::Custom(message) => {
+            shell.publish(message);
+            shell.capture_event();
+        }
+        editor::Update::Sequence(updates) => {
+            return updates.into_iter().fold(None, |edit, update| {
+                Edit::merge(edit, apply_update(editor, shell, update, is_multiline))
+            });
+        }
+    }
+
+    None
 }
 
 fn protect(text: &str, is_multiline: bool) -> String {

@@ -19,6 +19,8 @@ use std::sync::Arc;
 
 mod gesture;
 
+pub use gesture::MenuItem;
+
 /// A component that can be used by widgets to edit multi-line text.
 pub trait Editor: Sized + Default {
     /// Creates a new [`Editor`] laid out with the given text.
@@ -320,6 +322,7 @@ pub struct State {
     is_dragging: bool,
     partial_scroll: f32,
     touch: Option<gesture::Touch>,
+    is_menu_open: bool,
 }
 
 impl State {
@@ -335,6 +338,24 @@ impl State {
         self.last_click = Some(click);
 
         Action::Click(click.position(), click.kind())
+    }
+
+    /// Advances the cursor blink of a focused [`Editor`] to `now`.
+    fn blink<Message>(&mut self, now: Instant) -> Option<Update<Message>> {
+        let focus = self.focus.as_mut()?;
+
+        if !focus.is_window_focused {
+            return None;
+        }
+
+        focus.now = now;
+
+        let millis_until_redraw = Focus::CURSOR_BLINK_INTERVAL_MILLIS
+            - (focus.now - focus.updated_at).as_millis() % Focus::CURSOR_BLINK_INTERVAL_MILLIS;
+
+        Some(Update::RedrawAt(
+            focus.now + Duration::from_millis(millis_until_redraw as u64),
+        ))
     }
 
     /// Updates the [`State`] for the given [`Editor`] and returns any relevant [`Update`].
@@ -364,21 +385,14 @@ impl State {
                 Some(Update::Focus)
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
-                let focus = self.focus.as_mut()?;
+                let long_press = self.long_press(*now, bounds, padding);
 
-                if !focus.is_window_focused {
-                    return None;
+                match (long_press, self.blink(*now)) {
+                    (Some(long_press), Some(blink)) => {
+                        Some(Update::Sequence(vec![long_press, blink]))
+                    }
+                    (long_press, blink) => long_press.or(blink),
                 }
-
-                focus.now = *now;
-
-                let millis_until_redraw = Focus::CURSOR_BLINK_INTERVAL_MILLIS
-                    - (focus.now - focus.updated_at).as_millis()
-                        % Focus::CURSOR_BLINK_INTERVAL_MILLIS;
-
-                Some(Update::RedrawAt(
-                    focus.now + Duration::from_millis(millis_until_redraw as u64),
-                ))
             }
             Event::Clipboard(clipboard::Event::Read(Ok(content))) => {
                 let focus = self.focus.as_ref()?;
@@ -397,6 +411,8 @@ impl State {
             }
             Event::Mouse(event) => match event {
                 mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                    self.is_menu_open = false;
+
                     if let Some(cursor_position) = cursor.position_in(bounds) {
                         let cursor_position =
                             cursor_position - Vector::new(padding.left, padding.top);
@@ -468,9 +484,13 @@ impl State {
 
                     Some(Update::InputMethod)
                 }
-                input_method::Event::Commit(content) if self.focus.is_some() => Some(
-                    Update::Action(Action::Edit(Edit::Paste(Arc::new(content.clone())))),
-                ),
+                input_method::Event::Commit(content) if self.focus.is_some() => {
+                    self.is_menu_open = false;
+
+                    Some(Update::Action(Action::Edit(Edit::Paste(Arc::new(
+                        content.clone(),
+                    )))))
+                }
                 _ => None,
             },
             Event::Keyboard(keyboard::Event::KeyPressed {
@@ -490,65 +510,7 @@ impl State {
                     is_focused: self.is_focused(),
                 };
 
-                fn apply_binding<Message>(
-                    binding: Binding<Message>,
-                    editor: &impl Editor,
-                    state: &mut State,
-                ) -> Option<Update<Message>> {
-                    let action = |action| Update::Action(action);
-                    let edit = |edit| action(Action::Edit(edit));
-
-                    match binding {
-                        Binding::Unfocus => {
-                            state.focus = None;
-                            state.is_dragging = false;
-
-                            None
-                        }
-                        Binding::Copy => {
-                            let selection = editor.copy()?;
-
-                            Some(Update::Copy(selection))
-                        }
-                        Binding::Cut => {
-                            let selection = editor.copy()?;
-
-                            Some(Update::Sequence(vec![
-                                Update::Copy(selection),
-                                edit(Edit::Backspace),
-                            ]))
-                        }
-                        Binding::Paste => Some(Update::Paste),
-                        Binding::Undo => Some(edit(Edit::Undo)),
-                        Binding::Redo => Some(edit(Edit::Redo)),
-                        Binding::Move(motion) => Some(action(Action::Move(motion))),
-                        Binding::Select(motion) => Some(action(Action::Select(motion))),
-                        Binding::SelectWord => Some(action(Action::SelectWord)),
-                        Binding::SelectLine => Some(action(Action::SelectLine)),
-                        Binding::SelectAll => Some(action(Action::SelectAll)),
-                        Binding::Insert(c) => Some(edit(Edit::Insert(c))),
-                        Binding::Enter => Some(edit(Edit::Enter)),
-                        Binding::Backspace => Some(edit(Edit::Backspace)),
-                        Binding::BackspaceWord => Some(edit(Edit::BackspaceWord)),
-                        Binding::BackspaceLine => Some(edit(Edit::BackspaceLine)),
-                        Binding::Delete => Some(action(Action::Edit(Edit::Delete))),
-                        Binding::DeleteWord => Some(edit(Edit::DeleteWord)),
-                        Binding::DeleteLine => Some(edit(Edit::DeleteLine)),
-                        Binding::Sequence(sequence) => {
-                            let updates: Vec<_> = sequence
-                                .into_iter()
-                                .flat_map(|binding| apply_binding(binding, editor, state))
-                                .collect();
-
-                            if updates.is_empty() {
-                                return None;
-                            }
-
-                            Some(Update::Sequence(updates))
-                        }
-                        Binding::Custom(message) => Some(Update::Custom(message)),
-                    }
-                }
+                self.is_menu_open = false;
 
                 let update = apply_binding(key_binding(key_press)?, editor, self);
 
@@ -723,6 +685,67 @@ impl State {
     }
 }
 
+/// Applies the given [`Binding`] to the [`State`] of the [`Editor`].
+fn apply_binding<Message>(
+    binding: Binding<Message>,
+    editor: &impl Editor,
+    state: &mut State,
+) -> Option<Update<Message>> {
+    let action = |action| Update::Action(action);
+    let edit = |edit| action(Action::Edit(edit));
+
+    match binding {
+        Binding::Unfocus => {
+            state.focus = None;
+            state.is_dragging = false;
+
+            None
+        }
+        Binding::Copy => {
+            let selection = editor.copy()?;
+
+            Some(Update::Copy(selection))
+        }
+        Binding::Cut => {
+            let selection = editor.copy()?;
+
+            Some(Update::Sequence(vec![
+                Update::Copy(selection),
+                edit(Edit::Backspace),
+            ]))
+        }
+        Binding::Paste => Some(Update::Paste),
+        Binding::Undo => Some(edit(Edit::Undo)),
+        Binding::Redo => Some(edit(Edit::Redo)),
+        Binding::Move(motion) => Some(action(Action::Move(motion))),
+        Binding::Select(motion) => Some(action(Action::Select(motion))),
+        Binding::SelectWord => Some(action(Action::SelectWord)),
+        Binding::SelectLine => Some(action(Action::SelectLine)),
+        Binding::SelectAll => Some(action(Action::SelectAll)),
+        Binding::Insert(c) => Some(edit(Edit::Insert(c))),
+        Binding::Enter => Some(edit(Edit::Enter)),
+        Binding::Backspace => Some(edit(Edit::Backspace)),
+        Binding::BackspaceWord => Some(edit(Edit::BackspaceWord)),
+        Binding::BackspaceLine => Some(edit(Edit::BackspaceLine)),
+        Binding::Delete => Some(action(Action::Edit(Edit::Delete))),
+        Binding::DeleteWord => Some(edit(Edit::DeleteWord)),
+        Binding::DeleteLine => Some(edit(Edit::DeleteLine)),
+        Binding::Sequence(sequence) => {
+            let updates: Vec<_> = sequence
+                .into_iter()
+                .flat_map(|binding| apply_binding(binding, editor, state))
+                .collect();
+
+            if updates.is_empty() {
+                return None;
+            }
+
+            Some(Update::Sequence(updates))
+        }
+        Binding::Custom(message) => Some(Update::Custom(message)),
+    }
+}
+
 impl Focusable for State {
     fn is_focused(&self) -> bool {
         self.focus.is_some()
@@ -734,6 +757,7 @@ impl Focusable for State {
 
     fn unfocus(&mut self) {
         self.focus = None;
+        self.is_menu_open = false;
     }
 }
 

@@ -2,11 +2,13 @@
 //! with simulated fingers.
 use iced_test::{Simulator, selector};
 use iced_widget::core::widget::Id;
-use iced_widget::core::{Length, Point, Rectangle, Theme, Vector, Widget};
+use iced_widget::core::{Event, Length, Point, Rectangle, Theme, Vector, Widget, window};
+
 use iced_widget::text_editor::{self, Content};
 use iced_widget::{
     Renderer, button, checkbox, column, radio, scrollable, space, text_input, toggler,
 };
+use std::time::{Duration, Instant};
 
 fn simulate<'a, M: 'a>(
     element: impl Widget<M, Theme, Renderer> + 'a,
@@ -378,4 +380,93 @@ fn tap_focuses_text_input_disabled_mid_touch() {
     let _ = simulator.tap(bounds.center());
 
     assert!(is_focused(&mut simulator));
+}
+
+/// Holds the finger still past the long press delay.
+fn long_press<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>, position: Point) {
+    let _ = simulator.press_finger(position);
+    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
+        Instant::now() + Duration::from_secs(1),
+    ))]);
+    let _ = simulator.lift_finger();
+}
+
+/// Taps the center of the edit menu item with the given label.
+fn tap_menu<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>, label: &str) {
+    let item = simulator.find(label).expect("Find menu item");
+    let _ = simulator.tap(item.bounds().center());
+}
+
+#[test]
+fn long_press_copies_word() {
+    let mut simulator = simulate(column![space().height(100), input("hello world")]);
+    let bounds = bounds(&mut simulator, INPUT);
+
+    long_press(&mut simulator, start(bounds) + Vector::new(8.0, 0.0));
+    tap_menu(&mut simulator, "Copy");
+
+    assert_eq!(simulator.clipboard(), Some("hello"));
+    assert!(simulator.find("Copy").is_err(), "the menu closes");
+}
+
+#[test]
+fn long_press_pastes_into_empty_field() {
+    let mut simulator = simulate(column![space().height(100), input("")]);
+    let bounds = bounds(&mut simulator, INPUT);
+
+    simulator.set_clipboard("pasted");
+    long_press(&mut simulator, bounds.center());
+    assert!(simulator.find("Copy").is_err(), "nothing to copy");
+    tap_menu(&mut simulator, "Paste");
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("pasted"));
+}
+
+#[test]
+fn long_press_in_text_editor_selects_word_and_pastes() {
+    let content = Content::with_text("hello world");
+
+    let mut simulator = simulate(column![
+        space().height(100),
+        iced_widget::text_editor(&content)
+            .id("editor")
+            .on_action(|action| action),
+    ]);
+    let bounds = bounds(&mut simulator, "editor");
+
+    simulator.set_clipboard("pasted");
+    long_press(&mut simulator, Point::new(bounds.x + 14.0, bounds.y + 10.0));
+
+    // The application performs the actions, so the selection is not
+    // visible to the menu here: only paste and select all are offered.
+    assert!(
+        simulator.drain().any(|action| matches!(
+            action,
+            text_editor::Action::Click(_, iced_widget::core::mouse::click::Kind::Double)
+        )),
+        "long press selects a word"
+    );
+
+    tap_menu(&mut simulator, "Paste");
+
+    let pasted = text_editor::Action::Edit(text_editor::Edit::Paste(std::sync::Arc::new(
+        "pasted".to_owned(),
+    )));
+
+    assert_eq!(simulator.into_messages().last(), Some(pasted));
+}
+
+#[test]
+fn long_press_in_secure_field_offers_no_copy() {
+    let mut simulator = simulate(column![
+        space().height(100),
+        input("hello world").secure(true)
+    ]);
+    let bounds = bounds(&mut simulator, INPUT);
+
+    long_press(&mut simulator, start(bounds) + Vector::new(8.0, 0.0));
+
+    assert!(simulator.find("Copy").is_err());
+    assert!(simulator.find("Cut").is_err());
+    assert!(simulator.find("Paste").is_ok());
 }

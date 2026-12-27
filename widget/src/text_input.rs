@@ -32,6 +32,7 @@
 use crate::core::keyboard;
 use crate::core::layout;
 use crate::core::mouse;
+use crate::core::overlay;
 use crate::core::renderer;
 use crate::core::shell;
 use crate::core::text;
@@ -43,8 +44,9 @@ use crate::core::widget::tree::{self, Tree};
 use crate::core::window;
 use crate::core::{
     Background, Border, Color, Event, Font, Layout, Length, Padding, Pixels, Rectangle, Shell,
-    Size, Theme, Widget,
+    Size, Theme, Vector, Widget,
 };
+use crate::overlay::edit_menu::{self, EditMenu};
 
 /// A field that can be filled with text.
 ///
@@ -354,16 +356,15 @@ where
                 });
 
             if let Some(edit) = edit {
-                let on_input = if let Some(on_paste) = &self.on_paste
-                    && edit.has_pasted
-                {
-                    on_paste
-                } else {
-                    on_input
-                };
-
-                state.value = state.input.value();
-                state.transaction = Some(shell.publish_and_track(on_input(state.value.clone())));
+                publish(
+                    &state.input,
+                    &mut state.value,
+                    &mut state.transaction,
+                    edit,
+                    on_input,
+                    self.on_paste.as_deref(),
+                    shell,
+                );
             }
         } else {
             state.input.cancel_touch();
@@ -395,6 +396,63 @@ where
         {
             shell.request_redraw();
         }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout,
+        renderer: &Renderer,
+        _viewport: &Rectangle,
+        translation: Vector,
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let state = state::<Renderer>(tree);
+
+        let Some(on_input) = &self.on_input else {
+            return Vec::new();
+        };
+
+        if !state.input.is_menu_open() {
+            state.menu_pressed = None;
+            return Vec::new();
+        }
+
+        let Some(anchor) = state.input.selection_bounds(layout.bounds()) else {
+            return Vec::new();
+        };
+
+        let items = state.input.menu_items();
+
+        let on_paste = self.on_paste.as_deref();
+        let class = &self.class;
+        let State {
+            input,
+            value,
+            transaction,
+            menu_pressed,
+        } = state;
+
+        vec![
+            EditMenu::new(
+                &items,
+                anchor + translation,
+                window,
+                renderer,
+                menu_pressed,
+                move |item, shell| {
+                    if let Some(edit) = input.menu_item(item, shell) {
+                        publish(input, value, transaction, edit, on_input, on_paste, shell);
+                    }
+                },
+                move |theme: &Theme| {
+                    let style = theme.style(class, Status::Focused { is_hovered: false });
+
+                    edit_menu::Style::new(style.value, style.background)
+                },
+            )
+            .overlay(),
+        ]
     }
 
     fn draw(
@@ -457,6 +515,28 @@ struct State<R: text::Renderer> {
     input: text::Input<R>,
     value: String,
     transaction: Option<shell::Tracking>,
+    menu_pressed: Option<edit_menu::MenuItem>,
+}
+
+fn publish<R: text::Renderer, Message>(
+    input: &text::Input<R>,
+    value: &mut String,
+    transaction: &mut Option<shell::Tracking>,
+    edit: text::input::Edit,
+    on_input: &dyn Fn(String) -> Message,
+    on_paste: Option<&dyn Fn(String) -> Message>,
+    shell: &mut Shell<'_, Message>,
+) {
+    let on_input = if let Some(on_paste) = on_paste
+        && edit.has_pasted
+    {
+        on_paste
+    } else {
+        on_input
+    };
+
+    *value = input.value();
+    *transaction = Some(shell.publish_and_track(on_input(value.clone())));
 }
 
 fn state<Renderer: text::Renderer + 'static>(tree: &mut Tree) -> &mut State<Renderer> {
@@ -470,6 +550,7 @@ impl<R: text::Renderer> State<R> {
             input: text::Input::new(),
             value: String::new(),
             transaction: None,
+            menu_pressed: None,
         }
     }
 }

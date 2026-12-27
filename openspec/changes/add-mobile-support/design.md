@@ -74,9 +74,9 @@ New code goes in `winit/src/platform/{mod.rs,android/,ios/}`, behind
 ### D2. winit: stay on the pinned 0.30 API, with a small soylent-io fork
 
 Fork `iced-rs/winit` at rev `48116469` as `soylent-io/winit`, branch
-`iced-mobile`, when the first patch is needed: UIScene in M1 (task 2.3), or
-the Android lifecycle work in M2 (task 11.2). Then point iced's workspace
-dependency at it. The Android feature (task 9.1) needs no patch.
+`mobile`, when the first patch is needed. Done 2026-12-27 for the Android
+activity destroy fix (ends the loop on `Destroy`, allows a new loop after
+relaunch); iced's workspace dependency points at the fork by `rev`. The Android feature (task 9.1) needs no patch.
 
 - Patches are allowed only where no workaround exists outside winit:
   activity re-creation (D5), and UIScene if the iOS 27 SDK requires it.

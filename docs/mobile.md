@@ -229,7 +229,9 @@ results below.
       and light on the dark theme, also after a toggle.
 - [ ] `counter`: Back, then relaunch from the launcher; it starts.
 - [ ] `counter`: with the developer option "Don't keep activities", Home and
-      reopen; no ANR, and it starts again with the same PID.
+      reopen; no ANR, and it starts again with the same PID. On an emulator
+      the option may only take effect after `adb root; adb shell stop;
+      adb shell start`.
 - [ ] `counter`: `adb shell am send-trim-memory rs.iced.demo RUNNING_CRITICAL`;
       it keeps rendering.
 - [ ] `todos`, `multitouch`, `scrollable`, `tour`: as on iOS.

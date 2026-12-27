@@ -200,6 +200,8 @@ results below.
 - [ ] `counter`: rotate and toggle dark mode; it keeps its value.
 - [ ] `tour`: start in dark mode, then toggle dark mode in quick settings
       while it runs; the theme follows both times.
+- [ ] `tour`: status and navigation bar icons are dark on the light theme
+      and light on the dark theme, also after a toggle.
 - [ ] `counter`: Back, then relaunch from the launcher; it starts.
 - [ ] `counter`: with the developer option "Don't keep activities", Home and
       reopen; no ANR, and it starts again with the same PID.

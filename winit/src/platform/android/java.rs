@@ -8,7 +8,7 @@ use super::{Event, push};
 use crate::platform::ime::Edit;
 
 use crate::core::window;
-use crate::core::Padding;
+use crate::core::{Color, Padding};
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
@@ -222,6 +222,27 @@ pub fn update(request: &ime::Request, applied: u64) {
         )?
         .v()
     });
+}
+
+/// Calls `IcedHelper.setSystemBars`.
+///
+/// Without a `color`, the bars keep theirs.
+pub fn set_system_bars(light: bool, color: Option<Color>) -> Option<()> {
+    let color = color.map_or(0, |color| {
+        let [r, g, b, a] = color.into_rgba8();
+
+        i32::from_be_bytes([a, r, g, b])
+    });
+
+    with(|env, helper| {
+        env.call_method(
+            helper,
+            jni_str!("setSystemBars"),
+            jni_sig!("(ZI)V"),
+            &[JValue::Bool(light), JValue::Int(color)],
+        )?
+        .v()
+    })
 }
 
 /// Calls `IcedHelper.getClipboardText`. Blocks on the system service.

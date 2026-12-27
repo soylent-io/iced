@@ -13,6 +13,7 @@ import android.text.Selection;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
@@ -25,8 +26,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The Java side of iced's Android shell: text input, insets and clipboard
- * for a NativeActivity.
+ * The Java side of iced's Android shell: text input, insets, clipboard and
+ * system bars for a NativeActivity.
  *
  * <p>iced loads it from a dex embedded in the app library. Rust calls its
  * public methods from any thread; they post UI work to the UI thread. The UI
@@ -116,6 +117,41 @@ public final class IcedHelper {
                                 selectionStart,
                                 selectionEnd,
                                 applied);
+                    }
+                });
+    }
+
+    /**
+     * Shows dark system bar icons if {@code light}, light ones otherwise.
+     *
+     * <p>Also colors the bars with the ARGB {@code color}, unless it is 0.
+     * Enforced edge-to-edge (API 35 and targetSdk 35) ignores the color.
+     */
+    @SuppressWarnings("deprecation")
+    public void setSystemBars(boolean light, int color) {
+        activity.runOnUiThread(
+                () -> {
+                    Window window = activity.getWindow();
+
+                    if (color != 0) {
+                        window.setStatusBarColor(color);
+                        window.setNavigationBarColor(color);
+                    }
+
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        int mask =
+                                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+
+                        window.getInsetsController().setSystemBarsAppearance(light ? mask : 0, mask);
+                    } else {
+                        View decor = window.getDecorView();
+                        int mask =
+                                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                                        | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        int flags = decor.getSystemUiVisibility();
+
+                        decor.setSystemUiVisibility(light ? flags | mask : flags & ~mask);
                     }
                 });
     }

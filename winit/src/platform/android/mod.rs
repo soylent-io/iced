@@ -1,6 +1,6 @@
-//! The Android shell: the entry point, plus text input, insets and clipboard
-//! through `IcedHelper`, a Java class that `build.rs` compiles to dex. It is
-//! embedded in the library and loaded at startup.
+//! The Android shell: the entry point, plus text input, insets, clipboard
+//! and system bars through `IcedHelper`, a Java class that `build.rs`
+//! compiles to dex. It is embedded in the library and loaded at startup.
 //!
 //! The helper reports from the UI thread. Its reports are queued here and
 //! wake the event loop, which takes them with [`drain`].
@@ -24,7 +24,9 @@ mod shell {
     use super::ime;
     use super::java;
 
+    use crate::core::Color;
     use crate::core::clipboard;
+    use crate::core::theme;
     use crate::core::window;
     use crate::core::{self, InputMethod};
     use crate::futures::futures::channel::mpsc;
@@ -59,6 +61,8 @@ mod shell {
         insets_window: Option<window::Id>,
         wakes: Option<mpsc::UnboundedSender<()>>,
         is_woken: bool,
+        // The background the system bars last matched.
+        bars: Option<Color>,
         // Edits waiting in `session`.
         queued: u64,
         // Edits taken by `drain`. `IcedHelper` ignores iced's state until
@@ -82,6 +86,7 @@ mod shell {
                 insets_window: None,
                 wakes: None,
                 is_woken: false,
+                bars: None,
                 queued: 0,
                 applied: 0,
                 sent: None,
@@ -145,6 +150,12 @@ mod shell {
         // A helper that loaded late missed earlier requests: resend.
         state.sent = state.sent.take().map(|(sent, _)| (sent, u64::MAX));
         state.wake();
+        drop(state);
+
+        // Until a window draws, the bars follow the system theme.
+        if let Some(theme) = event_loop.system_theme() {
+            let _ = java::set_system_bars(theme == winit::window::Theme::Light, None);
+        }
     }
 
     /// Forgets the activity once the event loop has ended: a recreated
@@ -216,6 +227,23 @@ mod shell {
             is_dismissed,
             insets: state.insets.filter(|_| is_new),
         })
+    }
+
+    /// Matches the system bars to the background of a window: dark icons on
+    /// a light background, light icons on a dark one.
+    pub fn update_system_bars(background: Color) {
+        let mut state = state();
+
+        if state.bars == Some(background) {
+            return;
+        }
+
+        let light = !theme::palette::is_dark(background);
+
+        // The helper only posts to the UI thread.
+        if java::set_system_bars(light, Some(background)).is_some() {
+            state.bars = Some(background);
+        }
     }
 
     /// Reads the clipboard text through the helper's `ClipboardManager`.

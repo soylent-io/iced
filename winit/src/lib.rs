@@ -1109,6 +1109,9 @@ async fn run_instance<P>(
                             status: core::event::Status::Ignored,
                         });
 
+                        #[cfg(any(target_os = "android", iced_check_android))]
+                        platform::android::update_system_bars(window.state.background_color());
+
                         window.draw_preedit();
 
                         let Some(surface) = &mut window.surface else {

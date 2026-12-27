@@ -74,17 +74,17 @@ once they merge.
 
 | Area | Main files | Lines | Where it goes |
 |---|---|---|---|
-| iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
-| Shell lifecycle and platform hooks | `winit/src/lib.rs`, `winit/src/window.rs`, `winit/src/clipboard.rs`, `winit/build.rs`, `winit/Cargo.toml` | ~750 | stays in the fork (largest rebase hot spot) |
-| Text input and IME (surrounding text, input purpose) | `core/src/text/input.rs`, `core/src/text/editor/surrounding.rs`, `core/src/input_method.rs`, IME tests | ~850 | stays in the fork |
-| Safe area and keyboard insets | `core/src/window/insets.rs`, `runtime/src/window/safe_area.rs`, `ensure_visible`, `Scrollable::translate_to`, tests | ~700 | stays in the fork |
-| Build gates and renderer selection | `src/lib.rs`, `renderer/`, `Cargo.toml` | ~130 | stays in the fork |
-| System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
-| Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 | Touch in widgets | `widget/src/{tap,text_input,text_editor,scrollable,checkbox,toggler,mouse_area,pick_list}.rs`, `overlay/edit_menu.rs`, `core/src/text/editor/gesture.rs`, `winit/src/window/state.rs`, touch tests | ~1,600 | upstream PR stack (desktop touchscreens, web) |
 | wgpu limits and device-loss fallback | `wgpu/src/window/compositor.rs` | ~100 | upstream PR |
 | Clippy 1.101 fix | `vello_cpu/src/layer.rs` | 1 | upstream PR (temporary fork fix until then) |
 | `fail-fast: false` in tests | `.github/workflows/test.yml` | 1 | stays until upstream's beta regression is fixed |
+| Shell lifecycle and platform hooks | `winit/src/lib.rs`, `winit/src/window.rs`, `winit/src/clipboard.rs`, `winit/build.rs`, `winit/Cargo.toml` | ~750 | mostly stays in the fork (largest rebase hot spot); the platform-neutral lifecycle part goes to an upstream PR |
+| Text input and IME (surrounding text, input purpose) | `core/src/text/input.rs`, `core/src/text/editor/surrounding.rs`, `core/src/input_method.rs`, IME tests | ~850 | stays in the fork |
+| Safe area and keyboard insets | `core/src/window/insets.rs`, `runtime/src/window/safe_area.rs`, `ensure_visible`, `Scrollable::translate_to`, tests | ~700 | stays in the fork |
+| Build gates and renderer selection | `src/lib.rs`, `renderer/`, `Cargo.toml` | ~130 | stays in the fork |
+| System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
+| iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
+| Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 
 ## Upstream PRs
 
@@ -102,7 +102,15 @@ are provisional until the branches are pushed.
 | Long-press edit menu (cut, copy, paste) | `upstream/touch-edit-menu` | the text PRs | planned, optional |
 | wgpu: fall back to the adapter's limits | `upstream/wgpu-limits` | `master` | being prepared |
 | wgpu: recover from a lost device | `upstream/wgpu-device-loss` | `master` | being prepared |
-| Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | being prepared |
+| winit lifecycle: create windows in `resumed`, drop surfaces on `suspended`, `Suspended`/`Resumed` events | `upstream/winit-lifecycle` | `master` | being prepared |
+| Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | branch pushed (9ba8f4035), not opened |
+
+The lifecycle PR also tests whether upstream is more open to mobile now. It
+is correct winit usage on every platform and mentions no mobile platform. If
+it merges, part of the fork's `winit/src/lib.rs` diff goes away, and a GitHub
+discussion about small extension points for an out-of-tree mobile backend can
+follow. The hooks for IME, insets, clipboard and the Android helper stay in
+the fork either way.
 
 Earlier upstream decisions on mobile: #302 and #891 (declined), PR #631
 (native UIKit widgets, closed 2021) and PR #3099 (declined Nov 2025: "no

@@ -1,9 +1,11 @@
 #!/bin/sh
-# Builds an iced example for Android and installs it on the connected device
-# or emulator: build.sh <example>
+# Builds an iced example for Android and runs a Gradle task on the app,
+# by default `installDebug` on the connected device or emulator:
+# build.sh <example> [task]
 set -eu
 
-EXAMPLE="${1:?usage: build.sh <example>}"
+EXAMPLE="${1:?usage: build.sh <example> [task]}"
+TASK="${2:-installDebug}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 cd "$HERE/../.."
@@ -12,7 +14,7 @@ cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o "$HERE/app/src/main/jniLibs" \
 
 cd "$HERE"
 if [ -x ./gradlew ]; then
-    ./gradlew installDebug
+    ./gradlew "$TASK"
 else
-    gradle installDebug
+    gradle "$TASK"
 fi

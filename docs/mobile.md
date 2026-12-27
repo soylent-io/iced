@@ -157,6 +157,9 @@ the connected device or emulator:
 ./mobile/android/build.sh counter
 ```
 
+A second argument replaces the Gradle task: `assembleDebug` builds the APK
+without a device.
+
 ```bash
 adb shell am start -n rs.iced.demo/android.app.NativeActivity
 ```

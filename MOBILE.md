@@ -58,9 +58,10 @@ Accessibility and system selection handles remain gaps.
 
 ## Status
 
-All code for iOS (M1) and Android (M2) is on `mobile`. Simulator, emulator
-and device checks are still pending, as are the mobile CI jobs and the first
-upstream rebase. [tasks.md](openspec/changes/add-mobile-support/tasks.md)
+All code for iOS (M1) and Android (M2) is on `mobile`, and
+`.github/workflows/mobile.yml` lints both and builds the demo apps on every
+push. Simulator, emulator and device checks are still pending, as is the
+first upstream rebase. [tasks.md](openspec/changes/add-mobile-support/tasks.md)
 tracks each task.
 
 ## Comparison

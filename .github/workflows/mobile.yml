@@ -23,3 +23,31 @@ jobs:
       run: |
         xcodegen generate --spec mobile/ios/project.yml
         xcodebuild -project mobile/ios/IcedDemo.xcodeproj -scheme IcedDemo -sdk iphonesimulator -configuration Debug -derivedDataPath $RUNNER_TEMP/xcode ICED_EXAMPLE=counter build
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: hecrj/setup-rust-action@v2
+      with:
+        components: clippy
+        targets: aarch64-linux-android,x86_64-linux-android
+    - uses: actions/checkout@master
+    - uses: Swatinem/rust-cache@v2
+    # AGP 8.7 and `javac --release 17` in `iced_winit`'s build script need
+    # JDK 17 or newer.
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: gradle/actions/setup-gradle@v6
+      with:
+        gradle-version: "8.14.3"
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-ndk
+    - name: Check lints
+      run: |
+        cargo ndk -t arm64-v8a -t x86_64 --platform 26 \
+          clippy $LINT_PACKAGES --no-deps -- -D warnings
+    - name: Build demo
+      run: ./mobile/android/build.sh counter assembleDebug

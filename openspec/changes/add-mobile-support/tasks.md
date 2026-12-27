@@ -137,7 +137,7 @@ Build hosts:
 
 ## 15. M2 integration
 
-- [ ] 15.1 Add the Linux job to `.github/workflows/mobile.yml` (Android checks plus the cargo-ndk demo build). Verify it passes on `mobile`.
+- [x] 15.1 Add the Linux job to `.github/workflows/mobile.yml` (Android checks plus the cargo-ndk demo build). Verify it passes on `mobile`.
 - [ ] 15.2 Rebase `mobile` onto current `iced-rs/iced` master. Verify desktop, iOS and Android CI all pass.
 - [ ] 15.3 Run the Android checklist on the emulator and, when available, a physical device. Record the results in `docs/mobile.md`.
 

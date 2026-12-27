@@ -101,7 +101,7 @@ are upstream PRs (see below); the fork drops each one once it merges.
 | iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
 | winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit has the same fix in others' PRs ([#4739](https://github.com/rust-windowing/winit/pull/4739) for `v0.30.x`, [#4752](https://github.com/rust-windowing/winit/pull/4752) for master); we added our repro to [#4303](https://github.com/rust-windowing/winit/issues/4303) |
 | winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit: others' stalled PR [#3995](https://github.com/rust-windowing/winit/pull/3995); our approach posted there |
-| Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | upstream PR being prepared (`upstream/pick-list-escape`) |
+| Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | Escape: upstream PR queued (`upstream/pick-list-escape`); Back stays in the fork |
 | Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
 | Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream PR being checked (likely affects desktop Linux) |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
@@ -110,7 +110,8 @@ are upstream PRs (see below); the fork drops each one once it merges.
 
 PRs to iced-rs/iced that would shrink the fork. They are framed for desktop
 touchscreens and the web, since upstream doesn't take mobile code. Branches
-live in soylent-io/iced; stacked ones open once their base merges.
+live in soylent-io/iced; stacked ones open once their base merges. GitHub allows
+us six open PRs on iced-rs/iced, so further ones wait for a slot.
 
 | PR | Branch | Base | Status |
 |---|---|---|---|
@@ -122,7 +123,7 @@ live in soylent-io/iced; stacked ones open once their base merges.
 | wgpu: recover from a lost device | `upstream/wgpu-device-loss` | `master` | [#3602](https://github.com/iced-rs/iced/pull/3602), open |
 | winit lifecycle: create windows in `resumed`, drop surfaces on `suspended`, `Suspended`/`Resumed` events | `upstream/winit-lifecycle` | `master` | [#3601](https://github.com/iced-rs/iced/pull/3601), open |
 | Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | [#3598](https://github.com/iced-rs/iced/pull/3598), open |
-| Escape and Back close an open `pick_list` | `upstream/pick-list-escape` | `master` | being prepared |
+| Escape closes an open `pick_list` (Back stays in the fork) | `upstream/pick-list-escape` | `master` | branch pushed (098220e3d), waits for a free PR slot |
 | Keep the known system theme when a new window has none | `upstream/keep-system-theme` | `master` | being checked |
 
 winit, for the two Android commits on soylent-io/winit `mobile`:

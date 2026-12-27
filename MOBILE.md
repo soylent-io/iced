@@ -103,7 +103,7 @@ are upstream PRs (see below); the fork drops each one once it merges.
 | winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit: others' stalled PR [#3995](https://github.com/rust-windowing/winit/pull/3995); our approach posted there |
 | Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | Escape: upstream PR queued (`upstream/pick-list-escape`); Back stays in the fork |
 | Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
-| Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream PR being checked (likely affects desktop Linux) |
+| Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream: fixes [#3540](https://github.com/iced-rs/iced/issues/3540) (X11 and Wayland lose the system theme); PR queued |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 
 ## Upstream PRs
@@ -124,7 +124,7 @@ us six open PRs on iced-rs/iced, so further ones wait for a slot.
 | winit lifecycle: create windows in `resumed`, drop surfaces on `suspended`, `Suspended`/`Resumed` events | `upstream/winit-lifecycle` | `master` | [#3601](https://github.com/iced-rs/iced/pull/3601), open |
 | Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | [#3598](https://github.com/iced-rs/iced/pull/3598), open |
 | Escape closes an open `pick_list` (Back stays in the fork) | `upstream/pick-list-escape` | `master` | branch pushed (098220e3d), waits for a free PR slot |
-| Keep the known system theme when a new window has none | `upstream/keep-system-theme` | `master` | being checked |
+| Keep the known system theme when a new window has none (fixes #3540) | `upstream/keep-system-theme` | `master` | branch ready (b1edc1208), waits for a free PR slot |
 
 winit, for the two Android commits on soylent-io/winit `mobile`:
 

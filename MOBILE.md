@@ -100,7 +100,7 @@ are upstream PRs (see below); the fork drops each one once it merges.
 | System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
 | iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
 | winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit has the same fix in others' PRs ([#4739](https://github.com/rust-windowing/winit/pull/4739) for `v0.30.x`, [#4752](https://github.com/rust-windowing/winit/pull/4752) for master); we added our repro to [#4303](https://github.com/rust-windowing/winit/issues/4303) |
-| winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit PR being prepared (or a comment, if one exists) |
+| winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit: others' stalled PR [#3995](https://github.com/rust-windowing/winit/pull/3995); our approach posted there |
 | Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | upstream PR being prepared (`upstream/pick-list-escape`) |
 | Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
 | Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream PR being checked (likely affects desktop Linux) |
@@ -130,7 +130,7 @@ winit, for the two Android commits on soylent-io/winit `mobile`:
 | Change | Upstream | Status |
 |---|---|---|
 | End the event loop on `Destroy`, allow a new one | others' PRs [#4739](https://github.com/rust-windowing/winit/pull/4739) (`v0.30.x`, same code as ours) and [#4752](https://github.com/rust-windowing/winit/pull/4752) (master); issue [#4303](https://github.com/rust-windowing/winit/issues/4303) | our repro posted on #4303; drop our commit once one merges and iced moves to it |
-| Report the night mode as the theme | rust-windowing/winit | being checked for an existing PR or issue |
+| Report the night mode as the theme | others' PR [#3995](https://github.com/rust-windowing/winit/pull/3995) (stalled since Dec 2024), issue #3994 | [our approach posted](https://github.com/rust-windowing/winit/pull/3995#issuecomment-8130759670), offering a port to master |
 
 The lifecycle PR also tests whether upstream is more open to mobile now. It
 is correct winit usage on every platform and mentions no mobile platform. If

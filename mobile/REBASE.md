@@ -18,8 +18,20 @@ Rebase at least every two weeks:
    Android targets are installed.
 4. Check desktop on acola-builder-linux: `cargo test --workspace` and
    `cargo lint`.
-5. Update this file if a hook moved, grew or was added.
-6. Push `mobile` with `--force-with-lease`.
+5. Update this file if a hook moved, grew or was added, and record the
+   rebase below.
+6. Push `mobile` with `--force-with-lease` and check that the desktop
+   workflows and `.github/workflows/mobile.yml` pass.
+
+## Last rebase
+
+- 2026-12-27: upstream base `1778a675d` (2026-12-11, "Update `cryoglyph`
+  with atlas `grow` optimization"). Upstream master had not moved since
+  `mobile` branched, so there were no conflicts.
+  Desktop tests fail on beta only (rustc 1.102.0-beta.3: "overflow
+  evaluating the requirement `…: Send`" at `wgpu/src/image/cache.rs:424`).
+  Upstream master fails the same way, so that is a rustc beta regression,
+  left alone here.
 
 ## Mobile-only files
 
@@ -77,3 +89,12 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `core/src/widget/operation/scrollable.rs` | `Scrollable::translate_to`. |
 | `widget/src/lib.rs`, `widget/src/overlay.rs` | `tap` and `edit_menu` modules. |
 | `test/src/simulator.rs` | Finger helpers, a test clipboard and `input_method`. |
+
+## Temporary fixes for upstream
+
+Drop each one once upstream has its own fix.
+
+| File | Fix |
+|---|---|
+| `vello_cpu/src/layer.rs` | No `.as_slice()` before `.iter()` in `Item::Group`; clippy 1.101 flags it. |
+| `.github/workflows/test.yml` | `fail-fast: false`, so a failing beta job doesn't cancel stable and 1.93. |

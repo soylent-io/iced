@@ -282,6 +282,14 @@ pub fn set_clipboard_text(text: &str) -> Option<()> {
     })
 }
 
+/// Calls `IcedHelper.back`.
+pub fn back() {
+    let _ = with(|env, helper| {
+        env.call_method(helper, jni_str!("back"), jni_sig!("()V"), &[])?
+            .v()
+    });
+}
+
 fn bytes(length: jint) -> usize {
     usize::try_from(length).unwrap_or_default()
 }

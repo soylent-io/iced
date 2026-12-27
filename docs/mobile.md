@@ -31,7 +31,8 @@ cargo check -p iced --target aarch64-apple-ios-sim
 
 ### Build and run an example
 
-The examples `counter`, `todos`, `multitouch`, `scrollable` and `tour` run
+The examples `counter`, `todos`, `multitouch`, `scrollable`, `tour` and
+`pick_list` run
 unchanged through the `mobile/demo` host crate, one binary per example:
 
 ```bash
@@ -189,6 +190,30 @@ adb logcat --pid "$(adb shell pidof rs.iced.demo)"
   `android_main` again, which starts the application anew: its state is not
   kept.
 
+### Back
+
+Back reaches the app as a `KeyPressed` of `Named::BrowserBack`, after the
+keyboard: with the keyboard up, the first Back only closes it.
+
+- An open `pick_list` takes Back and closes.
+- A `back_handler` with `on_back` around the view turns Back into a message,
+  for example to go up a level of navigation:
+
+  ```rust
+  back_handler(content)
+      .on_back_maybe((state.screens.len() > 1).then_some(Message::Up))
+  ```
+
+- If no widget captures it, iced calls the activity's `onBackPressed`:
+  Android finishes the activity, or moves the task to the back on
+  Android 12+. A `keyboard::listen` subscription still sees the press, but it
+  can't keep the app from leaving.
+
+Android 16 turns on predictive back for apps that target SDK 36. Then the
+system handles Back itself and the app never sees it. An app that targets
+SDK 36 and uses Back keeps it off with
+`android:enableOnBackInvokedCallback="false"` on its `<application>`.
+
 ### Device checklist
 
 Run on the emulator and, when available, a physical device. Record the
@@ -208,10 +233,18 @@ results below.
 - [ ] `counter`: `adb shell am send-trim-memory rs.iced.demo RUNNING_CRITICAL`;
       it keeps rendering.
 - [ ] `todos`, `multitouch`, `scrollable`, `tour`: as on iOS.
+- [ ] `pick_list`, Back with nothing open: the app goes to the background
+      (Android 12+) or closes, like any app.
+- [ ] `pick_list`, open the list and press Back: only the list closes; the
+      next Back leaves the app.
+- [ ] `todos`, focus the field, then press Back: only the keyboard closes and
+      the field loses focus; the next Back leaves the app.
 
 ### Known limitations
 
 - `tour` shows no image, as on iOS.
+- No predictive back animation: the app doesn't opt in to
+  `OnBackInvokedCallback`.
 - Caret moves that the input method makes outside a composition are dropped.
 - The OpenGL ES fallback covers only a missing surface format or a failed
   device request.

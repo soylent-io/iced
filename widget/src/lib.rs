@@ -19,6 +19,7 @@ mod stack;
 mod tap;
 mod themer;
 
+pub mod back_handler;
 pub mod button;
 pub mod checkbox;
 pub mod combo_box;
@@ -55,6 +56,8 @@ mod helpers;
 
 pub use helpers::*;
 
+#[doc(no_inline)]
+pub use back_handler::BackHandler;
 #[doc(no_inline)]
 pub use button::Button;
 #[doc(no_inline)]

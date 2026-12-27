@@ -17,3 +17,4 @@ example!("todos", todos);
 example!("multitouch", multitouch);
 example!("scrollable", scrollable);
 example!("tour", tour);
+example!("pick_list", pick_list);

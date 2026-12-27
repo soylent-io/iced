@@ -246,6 +246,28 @@ mod shell {
         }
     }
 
+    /// Does what Back does by default if the user interface of a window
+    /// ignored a press of Back among its `events`: Android only sees that
+    /// iced handled the key.
+    pub fn back(events: &[core::Event], statuses: &[core::event::Status]) {
+        use crate::core::keyboard::{self, key};
+
+        let is_ignored = events.iter().zip(statuses).any(|(event, status)| {
+            matches!(
+                event,
+                core::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(key::Named::BrowserBack),
+                    repeat: false,
+                    ..
+                })
+            ) && *status == core::event::Status::Ignored
+        });
+
+        if is_ignored {
+            java::back();
+        }
+    }
+
     /// Reads the clipboard text through the helper's `ClipboardManager`.
     ///
     /// Blocks on the system service.

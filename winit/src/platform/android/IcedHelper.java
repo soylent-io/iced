@@ -174,6 +174,15 @@ public final class IcedHelper {
         clipboard.setPrimaryClip(ClipData.newPlainText(null, text));
     }
 
+    /**
+     * Does what Back does by default: finishes the activity, or moves the
+     * task to the back on Android 12+, for a Back press iced didn't use.
+     */
+    @SuppressWarnings("deprecation")
+    public void back() {
+        activity.runOnUiThread(activity::onBackPressed);
+    }
+
     /** Reports the insets to iced when they changed. */
     void reportInsets(WindowInsets insets) {
         int[] next;

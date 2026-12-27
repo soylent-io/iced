@@ -29,6 +29,7 @@ todos = ["iced/tokio", "dep:serde", "dep:serde_json", "dep:uuid", "dep:tokio", "
 multitouch = ["iced/canvas", "iced/tokio", "dep:tracing-subscriber", "dep:voronator"]
 scrollable = []
 tour = ["iced/image", "dep:tracing-subscriber", "dep:open"]
+pick_list = []
 
 [[bin]]
 name = "demo-counter"
@@ -64,6 +65,13 @@ path = "../../examples/tour/src/main.rs"
 test = false
 bench = false
 required-features = ["tour"]
+
+[[bin]]
+name = "demo-pick_list"
+path = "../../examples/pick_list/src/main.rs"
+test = false
+bench = false
+required-features = ["pick_list"]
 
 [dependencies]
 iced.workspace = true

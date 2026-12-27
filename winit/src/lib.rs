@@ -1407,6 +1407,9 @@ async fn run_instance<P>(
                                 }
                             }
 
+                            #[cfg(any(target_os = "android", iced_check_android))]
+                            platform::android::back(&window_events, &statuses);
+
                             for (event, status) in window_events.into_iter().zip(statuses) {
                                 runtime.broadcast(subscription::Event::Interaction {
                                     window: id,

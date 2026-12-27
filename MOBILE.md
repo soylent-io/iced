@@ -19,7 +19,8 @@ this fork carries it.
   and recreated on resume, keeping application state and the GPU device.
   Closing a window never exits the application. On Android, a destroyed
   activity ends the event loop; a relaunch starts the application again in
-  the same process.
+  the same process. On Android, Back leaves the app unless a widget or a
+  `back_handler` uses it.
 - **Touch first.** Tap to focus, caret placement, long-press selection with
   cut/copy/paste, hover cleared when a finger lifts.
 - **Real text input.** The soft keyboard follows field focus. IME
@@ -95,6 +96,8 @@ once they merge.
 | iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
 | winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit ([rust-windowing/winit#4303](https://github.com/rust-windowing/winit/issues/4303)), then iced-rs/winit |
 | winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit, then iced-rs/winit |
+| Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | upstream PR (branch `pick-list-escape`, not opened) |
+| Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 
 ## Upstream PRs

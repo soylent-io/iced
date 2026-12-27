@@ -1,4 +1,5 @@
 //! Helper functions to create pure widgets.
+use crate::back_handler::BackHandler;
 use crate::button::{self, Button};
 use crate::checkbox::{self, Checkbox};
 use crate::combo_box::{self, ComboBox};
@@ -538,6 +539,12 @@ where
 /// [`Popover`]: crate::popover::Popover
 pub fn opaque<W>(content: W) -> Opaque<W> {
     Opaque::new(content)
+}
+
+/// Wraps the given widget in a [`BackHandler`], which turns a press of the
+/// Back key into a message.
+pub fn back_handler<W, Message>(content: W) -> BackHandler<W, Message> {
+    BackHandler::new(content)
 }
 
 /// Displays a widget on top of another one, only when the base widget is hovered.

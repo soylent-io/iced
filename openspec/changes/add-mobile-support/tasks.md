@@ -133,7 +133,7 @@ Build hosts:
 - [ ] 14.2 Add Android system fonts (`/system/fonts`, `/product/fonts` if fontdb misses them) and default families. Verify that the `text` example renders Roboto plus CJK, Arabic and emoji without boxes.
   - Done: fontdb has no Android scan, so the font files of `/system/fonts` and `/product/fonts` are loaded with the built-in fonts; the defaults are Roboto, Noto Serif and Droid Sans Mono. Pending: an Android build and the `text` example on the emulator.
 - [ ] 14.3 Add the Android system theme from `uiModeNight` on resume and `ConfigChanged`. Verify that toggling dark mode switches the default theme in `tour`.
-  - Done: the helper reads `Configuration.uiMode` at startup and on resume, and reports changes from `View.onConfigurationChanged`, feeding `NotifyTheme`. Difference from D10: winit 0.30 turns `ConfigChanged` into a `ScaleFactorChanged`, so the helper is the source instead of `AndroidApp::config()`. Pending: the emulator check.
+  - Done: the winit fork (D2) reports `uiModeNight` from `AndroidApp::config()` as `system_theme` and `Window::theme`, and sends `ThemeChanged` on a `ConfigChanged` that changes it; the shell's desktop path takes it from there. Window creation no longer resets a known system theme when the window has none (iOS). Replaces the helper's `View.onConfigurationChanged` report. Pending: the emulator check.
 
 ## 15. M2 integration
 

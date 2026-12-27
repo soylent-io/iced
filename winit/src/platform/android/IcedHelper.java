@@ -25,8 +25,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The Java side of iced's Android shell: text input, insets, clipboard and
- * theme for a NativeActivity.
+ * The Java side of iced's Android shell: text input, insets and clipboard
+ * for a NativeActivity.
  *
  * <p>iced loads it from a dex embedded in the app library. Rust calls its
  * public methods from any thread; they post UI work to the UI thread. The UI
@@ -50,8 +50,6 @@ public final class IcedHelper {
     // the keyboard from the bottom.
     private static native void nativeInsets(
             int top, int right, int bottom, int left, int keyboard);
-
-    private static native void nativeTheme(boolean dark);
 
     private final Activity activity;
     private final InputMethodManager inputMethods;
@@ -122,11 +120,6 @@ public final class IcedHelper {
                 });
     }
 
-    /** Whether the system is in dark mode. */
-    public boolean isNightMode() {
-        return isNightMode(activity.getResources().getConfiguration());
-    }
-
     /** Returns the text on the clipboard, or null if it holds none. */
     public String getClipboardText() {
         ClipData clip = clipboard.getPrimaryClip();
@@ -143,11 +136,6 @@ public final class IcedHelper {
     /** Puts the given text on the clipboard. */
     public void setClipboardText(String text) {
         clipboard.setPrimaryClip(ClipData.newPlainText(null, text));
-    }
-
-    static boolean isNightMode(Configuration configuration) {
-        return (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
     }
 
     /** Reports the insets to iced when they changed. */
@@ -323,12 +311,6 @@ public final class IcedHelper {
             }
 
             return new Connection(this);
-        }
-
-        @Override
-        protected void onConfigurationChanged(Configuration configuration) {
-            super.onConfigurationChanged(configuration);
-            nativeTheme(isNightMode(configuration));
         }
 
         void update(

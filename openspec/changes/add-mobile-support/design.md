@@ -79,7 +79,8 @@ activity destroy fix (ends the loop on `Destroy`, allows a new loop after
 relaunch); iced's workspace dependency points at the fork by `rev`. The Android feature (task 9.1) needs no patch.
 
 - Patches are allowed only where no workaround exists outside winit:
-  activity re-creation (D5), and UIScene if the iOS 27 SDK requires it.
+  activity re-creation (D5), the Android theme (D10: winit has no
+  configuration event), and UIScene if the iOS 27 SDK requires it.
 - `iced_winit` enables `android-native-activity` through a target-specific
   dependency entry.
 
@@ -323,8 +324,8 @@ Focused field visibility:
     default family names are resolved by task 7.2.
   - Both go through the existing per-OS overrides in `graphics/src/text.rs`.
 - Theme:
-  - Android: `AndroidApp::config()` `uiModeNight` on resume and
-    `ConfigChanged`.
+  - Android: `AndroidApp::config()` `uiModeNight`, reported by the winit
+    fork (D2) as `system_theme`, `Window::theme` and `ThemeChanged`.
   - iOS: the root view controller's `traitCollection.userInterfaceStyle` on
     resume and on trait change.
   - Both feed the existing system-theme path in the shell.

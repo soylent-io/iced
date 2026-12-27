@@ -198,6 +198,8 @@ results below.
 - [ ] `counter`: at 5, Home and reopen; it still shows 5, with the same PID
       (`adb shell pidof rs.iced.demo`).
 - [ ] `counter`: rotate and toggle dark mode; it keeps its value.
+- [ ] `tour`: start in dark mode, then toggle dark mode in quick settings
+      while it runs; the theme follows both times.
 - [ ] `counter`: Back, then relaunch from the launcher; it starts.
 - [ ] `counter`: with the developer option "Don't keep activities", Home and
       reopen; no ANR, and it starts again with the same PID.

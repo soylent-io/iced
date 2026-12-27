@@ -187,7 +187,7 @@ where
             if let Some(sender) = self.system_theme.take() {
                 let theme = event_loop.system_theme().map(conversion::theme_mode);
 
-                // winit has no theme on Android and iOS.
+                // winit has no theme on iOS.
                 let theme = theme.or(platform_theme);
 
                 let _ = sender.send(theme.unwrap_or_default());
@@ -583,15 +583,8 @@ async fn run_instance<P>(
 
     #[cfg(any(target_os = "android", iced_check_android))]
     runtime.run(
-        platform::android::signals()
-            .map(|signal| match signal {
-                platform::android::Signal::Wake => {
-                    Action::Window(runtime::window::Action::RedrawAll)
-                }
-                platform::android::Signal::Theme(mode) => {
-                    Action::System(system::Action::NotifyTheme(mode))
-                }
-            })
+        platform::android::wakes()
+            .map(|()| Action::Window(runtime::window::Action::RedrawAll))
             .boxed(),
     );
 
@@ -700,10 +693,11 @@ async fn run_instance<P>(
                     }
                 }
 
+                // Without a window theme, such as on iOS, keep the system one.
                 let window_theme = window
                     .theme()
                     .map(conversion::theme_mode)
-                    .unwrap_or_default();
+                    .unwrap_or(system_theme);
 
                 if system_theme != window_theme {
                     system_theme = window_theme;

@@ -81,7 +81,7 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `core/src/widget/operation/focusable.rs` | `ensure_visible` module. |
 | `core/src/window/event.rs` | `Event::Suspended` and `Event::Resumed`. |
 | `winit/src/window.rs` | `Window::surface` is an `Option`, `Window::is_suspended`; `release_surface` and `restore_surface`. `..` in the `InputMethod::Enabled` pattern. `has_safe_area` and `Window::content_padding`. `enable_ime` returns early on android and ios. |
-| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss recovery as in `upstream/wgpu-device-loss`, except that `recreate_compositor` drops surfaces before creating the compositor and restores the unsuspended ones (unless the old compositor is lost); new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `Configure` redraws every window. `clear_lifted_cursor` after an event batch. `platform::exited` after `run_app`. On iOS, `platform::ios::keyboard_changes` redraws, and each `AboutToWait` sets the window's insets from `platform::ios::insets`. `has_safe_area` in `Event::WindowCreated` (from `platform::has_safe_area`); `build_user_interface` takes the window and wraps the view in `SafeArea` when `Window::content_padding` is set; a changed padding rebuilds the window's user interface in `AboutToWait`, and an insets change with the keyboard shown runs `focusable::ensure_visible` through `platform::operate`. iOS text input: `platform::ios::wakes` redraws, `platform::ios::request_input_method` after a redraw, and `platform::ios::drain` in `AboutToWait`; Android and iOS drains give one `dismissed` window, unfocused once. |
+| `winit/src/lib.rs` | `pub use platform::android`; `platform::configure_event_loop` before the event loop is built; `platform::Lifecycle` in `Runner` (`next_control`, `resumed`, `suspended`, `memory_warning`); `Suspended`, `Resumed` and `MemoryWarning` arms in `run_instance`; device-loss recovery as in `upstream/wgpu-device-loss`, except that `recreate_compositor` drops surfaces before creating the compositor and restores the unsuspended ones (unless the old compositor is lost); new renderers on `MemoryWarning`; no exit on `Destroyed`, and `exit_on_close_request` off, when `platform::IS_MOBILE`; optional surfaces in redraw and present-error recovery; `Configure` redraws every window. `clear_lifted_cursor` after an event batch. `platform::exited` after `run_app`. On iOS, `platform::ios::keyboard_changes` redraws, and each `AboutToWait` sets the window's insets from `platform::ios::insets`. `has_safe_area` in `Event::WindowCreated` (from `platform::has_safe_area`); `build_user_interface` takes the window and wraps the view in `SafeArea` when `Window::content_padding` is set; a changed padding rebuilds the window's user interface in `AboutToWait`, and an insets change with the keyboard shown runs `focusable::ensure_visible` through `platform::operate`. iOS text input: `platform::ios::wakes` redraws, `platform::ios::request_input_method` after a redraw, and `platform::ios::drain` in `AboutToWait`; Android and iOS drains give one `dismissed` window, unfocused once. In `Event::WindowCreated`, a window without a winit theme (iOS) keeps `system_theme` instead of resetting it to `Mode::None`; Android's `signals` became `wakes`. |
 | `winit/src/window/state.rs` | `Fingers` tracking; `clear_lifted_cursor`. The initial viewport uses `platform::surface_size`. |
 | `core/src/touch.rs` | `TAP_SLOP` and `LONG_PRESS`. |
 | `core/src/text/editor.rs` | `gesture` module; touch and menu fields in `State`; the touch arm calls `State::touch`; `long_press` first in `RedrawRequested`; the menu closes on mouse press, key press and `unfocus`; `Update::Capture`. `surrounding` module, the `DeleteSurrounding` arm and `surrounding` in `input_method`. |
@@ -107,10 +107,16 @@ Drop each one once upstream has its own fix.
 
 `winit` comes from the `mobile` branch of soylent-io/winit, pinned by `rev`
 in `Cargo.toml`. The branch is iced-rs/winit `2026-10-02` (`48116469`, the
-rev upstream iced pins) plus one commit: on Android, the event loop ends on
-`MainEvent::Destroy` and a new one can be built once it is dropped. Without
-it, a destroyed activity hangs in `onDestroy` (ANR) and a relaunch fails
-with `RecreationAttempt`. Desktop builds the same code as upstream.
+rev upstream iced pins) plus two Android commits. Desktop builds the same
+code as upstream.
+
+- The event loop ends on `MainEvent::Destroy` and a new one can be built
+  once it is dropped. Without it, a destroyed activity hangs in `onDestroy`
+  (ANR) and a relaunch fails with `RecreationAttempt`.
+- `Window::theme` and `ActiveEventLoop::system_theme` read the night mode
+  of the configuration, and `ConfigChanged` sends `ThemeChanged` when it
+  changes. Without it, iced sees no Android theme (winit 0.30 turns
+  `ConfigChanged` into a `ScaleFactorChanged` only).
 
 When upstream iced moves to a new iced-rs/winit rev:
 

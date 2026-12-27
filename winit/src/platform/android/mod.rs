@@ -1,5 +1,4 @@
-//! The Android shell: the entry point, plus text input, insets, clipboard and
-//! theme
+//! The Android shell: the entry point, plus text input, insets and clipboard
 //! through `IcedHelper`, a Java class that `build.rs` compiles to dex. It is
 //! embedded in the library and loaded at startup.
 //!
@@ -26,7 +25,6 @@ mod shell {
     use super::java;
 
     use crate::core::clipboard;
-    use crate::core::theme;
     use crate::core::window;
     use crate::core::{self, InputMethod};
     use crate::futures::futures::channel::mpsc;
@@ -41,7 +39,6 @@ mod shell {
         Dismissed,
         /// In physical pixels.
         Insets(window::Insets),
-        Theme(theme::Mode),
     }
 
     /// The reports [`drain`] takes for a window.
@@ -55,21 +52,12 @@ mod shell {
         pub insets: Option<window::Insets>,
     }
 
-    /// Wakes the event loop.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Signal {
-        /// Reports wait in [`drain`].
-        Wake,
-        /// The system theme changed.
-        Theme(theme::Mode),
-    }
-
     struct State {
         session: Session,
         // The latest insets, and the window `drain` gave them to.
         insets: Option<window::Insets>,
         insets_window: Option<window::Id>,
-        signals: Option<mpsc::UnboundedSender<Signal>>,
+        wakes: Option<mpsc::UnboundedSender<()>>,
         is_woken: bool,
         // Edits waiting in `session`.
         queued: u64,
@@ -92,7 +80,7 @@ mod shell {
                 session: Session::new(),
                 insets: None,
                 insets_window: None,
-                signals: None,
+                wakes: None,
                 is_woken: false,
                 queued: 0,
                 applied: 0,
@@ -100,18 +88,17 @@ mod shell {
             }
         }
 
-        fn signal(&mut self, signal: Signal) {
-            if let Some(signals) = &self.signals
-                && signals.unbounded_send(signal).is_err()
-            {
-                self.signals = None;
-            }
-        }
-
         fn wake(&mut self) {
-            if !self.is_woken {
-                self.is_woken = true;
-                self.signal(Signal::Wake);
+            if self.is_woken {
+                return;
+            }
+
+            self.is_woken = true;
+
+            if let Some(wakes) = &self.wakes
+                && wakes.unbounded_send(()).is_err()
+            {
+                self.wakes = None;
             }
         }
     }
@@ -134,17 +121,12 @@ mod shell {
                 state.insets_window = None;
                 state.wake();
             }
-            Event::Theme(mode) => {
-                state.signal(Signal::Theme(mode));
-            }
         }
     }
 
     /// Loads the helper into the activity of the app, if needed.
-    ///
-    /// Returns the system theme when it loads a new helper.
     #[cfg(target_os = "android")]
-    pub fn resumed(event_loop: &winit::event_loop::ActiveEventLoop) -> Option<theme::Mode> {
+    pub fn resumed(event_loop: &winit::event_loop::ActiveEventLoop) {
         use winit::platform::android::ActiveEventLoopExtAndroid;
 
         let app = event_loop.android_app();
@@ -155,22 +137,14 @@ mod shell {
         let is_new = unsafe { java::attach(app.vm_as_ptr(), app.activity_as_ptr()) };
 
         if !is_new {
-            return None;
+            return;
         }
 
-        // Later changes arrive through `nativeTheme`.
-        let theme = java::system_theme();
         let mut state = state();
 
         // A helper that loaded late missed earlier requests: resend.
         state.sent = state.sent.take().map(|(sent, _)| (sent, u64::MAX));
         state.wake();
-
-        if let Some(mode) = theme {
-            state.signal(Signal::Theme(mode));
-        }
-
-        theme
     }
 
     /// Forgets the activity once the event loop has ended: a recreated
@@ -180,12 +154,13 @@ mod shell {
         *state() = State::new();
     }
 
-    /// Returns the [`Signal`]s of the helper. Replaces any earlier receiver.
-    pub fn signals() -> mpsc::UnboundedReceiver<Signal> {
+    /// Returns the wakes of the helper: reports wait in [`drain`]. Replaces
+    /// any earlier receiver.
+    pub fn wakes() -> mpsc::UnboundedReceiver<()> {
         let (sender, receiver) = mpsc::unbounded();
         let mut state = state();
 
-        state.signals = Some(sender);
+        state.wakes = Some(sender);
         state.is_woken = false;
 
         if state.session.is_pending() || (state.insets.is_some() && state.insets_window.is_none()) {

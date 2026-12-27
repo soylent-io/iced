@@ -37,12 +37,12 @@ pub(crate) fn resumed(
     _event_loop: &winit::event_loop::ActiveEventLoop,
 ) -> Option<crate::core::theme::Mode> {
     #[cfg(target_os = "android")]
-    return android::resumed(_event_loop);
+    android::resumed(_event_loop);
 
     #[cfg(target_os = "ios")]
     return ios::resumed();
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "ios"))]
     None
 }
 

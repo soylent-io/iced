@@ -8,7 +8,7 @@ use super::{Event, push};
 use crate::platform::ime::Edit;
 
 use crate::core::window;
-use crate::core::{Padding, theme};
+use crate::core::Padding;
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
@@ -185,11 +185,6 @@ fn load<'local>(
                     jni_str!("(IIIII)V"),
                     native_insets as *mut c_void,
                 ),
-                NativeMethod::from_raw_parts(
-                    jni_str!("nativeTheme"),
-                    jni_str!("(Z)V"),
-                    native_theme as *mut c_void,
-                ),
             ],
         )?;
     }
@@ -227,23 +222,6 @@ pub fn update(request: &ime::Request, applied: u64) {
         )?
         .v()
     });
-}
-
-/// Calls `IcedHelper.isNightMode`.
-pub fn system_theme() -> Option<theme::Mode> {
-    with(|env, helper| {
-        env.call_method(helper, jni_str!("isNightMode"), jni_sig!("()Z"), &[])?
-            .z()
-    })
-    .map(mode)
-}
-
-fn mode(dark: bool) -> theme::Mode {
-    if dark {
-        theme::Mode::Dark
-    } else {
-        theme::Mode::Light
-    }
 }
 
 /// Calls `IcedHelper.getClipboardText`. Blocks on the system service.
@@ -366,12 +344,4 @@ extern "system" fn native_insets<'local>(
         },
         keyboard: keyboard as f32,
     }));
-}
-
-extern "system" fn native_theme<'local>(
-    _env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    dark: jni::sys::jboolean,
-) {
-    push(Event::Theme(mode(dark)));
 }

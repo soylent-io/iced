@@ -93,7 +93,8 @@ once they merge.
 | Build gates and renderer selection | `src/lib.rs`, `renderer/`, `Cargo.toml` | ~130 | stays in the fork |
 | System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
 | iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
-| winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (one commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit ([rust-windowing/winit#4303](https://github.com/rust-windowing/winit/issues/4303)), then iced-rs/winit |
+| winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit ([rust-windowing/winit#4303](https://github.com/rust-windowing/winit/issues/4303)), then iced-rs/winit |
+| winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit, then iced-rs/winit |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 
 ## Upstream PRs

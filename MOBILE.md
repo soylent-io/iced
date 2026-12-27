@@ -64,6 +64,13 @@ push. Simulator, emulator and device checks are still pending, as is the
 first upstream rebase. [tasks.md](openspec/changes/add-mobile-support/tasks.md)
 tracks each task.
 
+On iOS, winit 0.30 logs "processing non `RedrawRequested` event after the
+main event loop: AboutToWait" at WARN on every loop turn. winit sends
+`AboutToWait` after it enters its redraw phase (`handle_main_events_cleared`,
+unchanged on upstream `v0.30.x`), whatever the app does. Apps that log at
+info level filter the target `winit::platform_impl::ios::app_state` to
+`error`, e.g. `RUST_LOG=info,winit::platform_impl::ios::app_state=error`.
+
 ## What stays in the fork
 
 The fork's changes against upstream master, by area. Line counts are

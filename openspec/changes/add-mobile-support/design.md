@@ -43,7 +43,7 @@ Constraints:
 **Non-Goals:**
 
 - Accessibility (AccessKit on mobile). iced has no AccessKit upstream yet.
-- Native widgets, multiple windows, file pickers, share sheet, permissions,
+- Native widgets (see D13), multiple windows, file pickers, share sheet, permissions,
   haptics, notifications, opening URLs.
 - Hot reload and app-store publishing.
 - Back-button policy beyond delivering the key event.
@@ -388,6 +388,26 @@ Tooling choice:
   targets installed, and needs Xcode for the latter two. Its simulator needs
   `x86_64-apple-ios`. Signing and device runs stay on the Mac.
 
+### D13. iced draws every widget; no native widgets
+
+Native widgets are the platform's own controls (UIKit `UIButton`,
+`UITextField`, `UITableView`; Android `View`s). The fork keeps iced's own
+GPU-drawn widgets on mobile.
+
+- Native widgets would give the exact platform look, the system text loupe
+  and selection handles, built-in VoiceOver/TalkBack, and autofill.
+- They would cost a UIKit and an Android version of every widget, kept in
+  step with upstream, and applications would no longer run unchanged on
+  desktop and mobile.
+- They don't fit iced: custom widgets, `canvas`, theming and layout assume
+  iced draws everything, while native views bring their own layout and
+  drawing. PR #631 tried native UIKit widgets in 2020 and was abandoned.
+- Where native matters most, text input, D6 uses a hidden platform text
+  view, so the system keyboard, IME and dictation work.
+- A single native view (date picker, map) can later be embedded beside the
+  iced surface if needed. Accessibility and system selection handles stay
+  gaps.
+
 ## Risks / Trade-offs
 
 - **Rebase cost.** Upstream iced moves fast; the shell is 1.9k lines and
@@ -438,14 +458,19 @@ Tooling choice:
     back into `mobile`.
 - Nothing migrates. Desktop and web builds keep their dependency and
   feature sets.
+- The fork tracks upstream master (`0.15.0-dev`), not a release.
+  Applications on released iced (for example 0.14) first move to upstream
+  master's API; after that their desktop builds behave as on upstream
+  master. Mobile needs the `wgpu` renderer, a single window (no `daemon`
+  windows or tray), and cfg-gated replacements for desktop-only crates.
 - Rollback means dropping the `mobile` branch commits.
 - Releases follow the soylent rule: no intermediate tags until the whole
   feature works on both platforms.
 
 ## Open Questions
 
-- Does `acola-builder-linux` have an Android NDK, or can one be installed
-  there? This only affects where local Android builds run, not the plan.
+- ~~Does `acola-builder-linux` have an Android NDK?~~ Settled: it has NDK
+  r30, cargo-ndk, Gradle and Android SDK 35.
 - The exact iOS default font family names as fontdb sees them (for
   example `.SF UI Text` vs `System Font`). Settled in task 7.2.
 - Whether activity re-creation still happens with the D5 manifest in

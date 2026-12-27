@@ -87,8 +87,8 @@ specified yet.
   - `iced_wgpu` (device limit fallback)
   - `iced_graphics` (default font families)
 - **Dependencies:**
-  - Our own fork of `iced-rs/winit` at the pinned rev, carrying a few
-    mobile patches.
+  - `iced-rs/winit` at the pinned rev. A soylent-io fork is created only
+    when a mobile patch to winit is needed (design D2).
   - New target-gated dependencies: `jni`, `ndk-context`, `objc2`,
     `objc2-ui-kit`, `objc2-foundation`.
   - An embedded Java helper `.dex`, built with `d8` at build time.
@@ -96,5 +96,8 @@ specified yet.
   project templates, plus CI workflows for the mobile targets.
 - **Rebase cost:** every upstream rebase must keep the cfg-gated mobile
   code compiling. The design keeps edits to shared files small.
+- **Applications:** the fork tracks upstream master, so applications on an
+  iced release must move to master's API first (design, Migration Plan).
+  Overview and framework comparison: `MOBILE.md`.
 - **Hardware:** physical-device testing needs an Android phone and an
   iPhone with a signing team.

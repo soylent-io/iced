@@ -67,6 +67,12 @@ push. Simulator, emulator and device checks are still pending, as is the
 first upstream rebase. [tasks.md](openspec/changes/add-mobile-support/tasks.md)
 tracks each task.
 
+Applications pin an annotated tag, `vYY.MM.N-rcN`, since `mobile` is rebased
+and force-pushed. The current tag is `v26.12.0-rc1`. winit comes from
+soylent-io/winit `mobile` (iced-rs/winit `2026-10-02` plus two Android
+commits), pinned by `rev`. An application that depends on winit directly must
+use the same rev.
+
 On iOS, winit 0.30 logs "processing non `RedrawRequested` event after the
 main event loop: AboutToWait" at WARN on every loop turn. winit sends
 `AboutToWait` after it enters its redraw phase (`handle_main_events_cleared`,
@@ -78,26 +84,26 @@ info level filter the target `winit::platform_impl::ios::app_state` to
 
 The fork's changes against upstream master, by area. Line counts are
 approximate (added plus removed, tests included). New files rarely conflict
-on a rebase; edits to shared upstream files do. Upstream PR branches are
-being prepared for the desktop-relevant parts, so the fork can drop them
-once they merge.
+on a rebase; edits to shared upstream files do. The desktop-relevant parts
+are upstream PRs (see below); the fork drops each one once it merges.
 
 | Area | Main files | Lines | Where it goes |
 |---|---|---|---|
-| Touch in widgets | `widget/src/{tap,text_input,text_editor,scrollable,checkbox,toggler,mouse_area,pick_list}.rs`, `overlay/edit_menu.rs`, `core/src/text/editor/gesture.rs`, `winit/src/window/state.rs`, touch tests | ~1,600 | upstream PR stack (desktop touchscreens, web) |
-| wgpu limits and device-loss fallback | `wgpu/src/window/compositor.rs` | ~100 | upstream PR |
-| Clippy 1.101 fix | `vello_cpu/src/layer.rs` | 1 | upstream PR (temporary fork fix until then) |
+| Touch in widgets | `widget/src/{tap,text_input,text_editor,scrollable,checkbox,toggler,mouse_area,pick_list}.rs`, `overlay/edit_menu.rs`, `core/src/text/editor/gesture.rs`, `winit/src/window/state.rs`, touch tests | ~1,600 | upstream: [#3600](https://github.com/iced-rs/iced/pull/3600), [#3603](https://github.com/iced-rs/iced/pull/3603), then the stacked touch-text and touch-edit-menu |
+| wgpu limits and device-loss fallback | `wgpu/src/window/compositor.rs`, `winit/src/lib.rs` (`recreate_compositor`) | ~150 | upstream: [#3599](https://github.com/iced-rs/iced/pull/3599), [#3602](https://github.com/iced-rs/iced/pull/3602); `mobile` carries copies, plus surface release before a new compositor |
+| Clippy 1.101 fix | `vello_cpu/src/layer.rs` | 1 | upstream: [#3598](https://github.com/iced-rs/iced/pull/3598) |
 | `fail-fast: false` in tests | `.github/workflows/test.yml` | 1 | stays until upstream's beta regression is fixed |
-| Shell lifecycle and platform hooks | `winit/src/lib.rs`, `winit/src/window.rs`, `winit/src/clipboard.rs`, `winit/build.rs`, `winit/Cargo.toml` | ~750 | mostly stays in the fork (largest rebase hot spot); the platform-neutral lifecycle part goes to an upstream PR |
+| Shell lifecycle and platform hooks | `winit/src/lib.rs`, `winit/src/window.rs`, `winit/src/clipboard.rs`, `winit/build.rs`, `winit/Cargo.toml` | ~750 | mostly stays in the fork (largest rebase hot spot); the platform-neutral lifecycle part is upstream [#3601](https://github.com/iced-rs/iced/pull/3601) |
 | Text input and IME (surrounding text, input purpose) | `core/src/text/input.rs`, `core/src/text/editor/surrounding.rs`, `core/src/input_method.rs`, IME tests | ~850 | stays in the fork |
 | Safe area and keyboard insets | `core/src/window/insets.rs`, `runtime/src/window/safe_area.rs`, `ensure_visible`, `Scrollable::translate_to`, tests | ~700 | stays in the fork |
 | Build gates and renderer selection | `src/lib.rs`, `renderer/`, `Cargo.toml` | ~130 | stays in the fork |
 | System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
 | iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
-| winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit ([rust-windowing/winit#4303](https://github.com/rust-windowing/winit/issues/4303)), then iced-rs/winit |
-| winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit, then iced-rs/winit |
-| Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | upstream PR (branch `pick-list-escape`, not opened) |
+| winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit has the same fix in others' PRs ([#4739](https://github.com/rust-windowing/winit/pull/4739) for `v0.30.x`, [#4752](https://github.com/rust-windowing/winit/pull/4752) for master); we added our repro to [#4303](https://github.com/rust-windowing/winit/issues/4303) |
+| winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (a commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~30 | upstream winit PR being prepared (or a comment, if one exists) |
+| Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | upstream PR being prepared (`upstream/pick-list-escape`) |
 | Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
+| Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream PR being checked (likely affects desktop Linux) |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 
 ## Upstream PRs
@@ -116,6 +122,15 @@ live in soylent-io/iced; stacked ones open once their base merges.
 | wgpu: recover from a lost device | `upstream/wgpu-device-loss` | `master` | [#3602](https://github.com/iced-rs/iced/pull/3602), open |
 | winit lifecycle: create windows in `resumed`, drop surfaces on `suspended`, `Suspended`/`Resumed` events | `upstream/winit-lifecycle` | `master` | [#3601](https://github.com/iced-rs/iced/pull/3601), open |
 | Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | [#3598](https://github.com/iced-rs/iced/pull/3598), open |
+| Escape and Back close an open `pick_list` | `upstream/pick-list-escape` | `master` | being prepared |
+| Keep the known system theme when a new window has none | `upstream/keep-system-theme` | `master` | being checked |
+
+winit, for the two Android commits on soylent-io/winit `mobile`:
+
+| Change | Upstream | Status |
+|---|---|---|
+| End the event loop on `Destroy`, allow a new one | others' PRs [#4739](https://github.com/rust-windowing/winit/pull/4739) (`v0.30.x`, same code as ours) and [#4752](https://github.com/rust-windowing/winit/pull/4752) (master); issue [#4303](https://github.com/rust-windowing/winit/issues/4303) | our repro posted on #4303; drop our commit once one merges and iced moves to it |
+| Report the night mode as the theme | rust-windowing/winit | being checked for an existing PR or issue |
 
 The lifecycle PR also tests whether upstream is more open to mobile now. It
 is correct winit usage on every platform and mentions no mobile platform. If

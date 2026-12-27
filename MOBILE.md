@@ -90,20 +90,18 @@ once they merge.
 
 PRs to iced-rs/iced that would shrink the fork. They are framed for desktop
 touchscreens and the web, since upstream doesn't take mobile code. Branches
-live in soylent-io/iced; none is opened yet. Branch names and the touch split
-are provisional until the branches are pushed.
+live in soylent-io/iced; GitHub allows us three open PRs at a time, so the rest wait for a slot.
 
 | PR | Branch | Base | Status |
 |---|---|---|---|
-| Clear hover when the last finger lifts | `upstream/touch-hover` | `master` | being prepared |
-| Tell taps from drags in widgets inside `scrollable` | `upstream/touch-tap-slop` | `master` | being prepared |
-| `text_input`: tap to focus, caret placement, drag-select | `upstream/touch-text-input` | touch PRs below it, if needed | being prepared |
-| `text_editor`: the same for the editor | `upstream/touch-text-editor` | `upstream/touch-text-input` | being prepared |
-| Long-press edit menu (cut, copy, paste) | `upstream/touch-edit-menu` | the text PRs | planned, optional |
-| wgpu: fall back to the adapter's limits | `upstream/wgpu-limits` | `master` | being prepared |
-| wgpu: recover from a lost device | `upstream/wgpu-device-loss` | `master` | being prepared |
+| Clear hover when the last finger lifts | `upstream/touch-hover` | `master` | [#3600](https://github.com/iced-rs/iced/pull/3600), open |
+| Let touch drags scroll past buttons, checkboxes, togglers, radios, pick lists and menus | `upstream/touch-tap-slop` | `master` | branch pushed (0ea540ad8), not opened |
+| `text_input` and `text_editor`: tap to focus, caret placement, drag-select, tap outside unfocuses | `upstream/touch-text` | `upstream/touch-tap-slop` | branch pushed (cb3931f0b), not opened |
+| Long-press edit menu (cut, copy, paste, select all) | `upstream/touch-edit-menu` | `upstream/touch-text` | branch pushed (cf426b085), not opened |
+| wgpu: fall back to the adapter's limits | `upstream/wgpu-limits-fallback` | `master` | [#3599](https://github.com/iced-rs/iced/pull/3599), open |
+| wgpu: recover from a lost device | `upstream/wgpu-device-loss` | `master` | branch pushed (712e6f3ff), not opened |
 | winit lifecycle: create windows in `resumed`, drop surfaces on `suspended`, `Suspended`/`Resumed` events | `upstream/winit-lifecycle` | `master` | being prepared |
-| Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | branch pushed (9ba8f4035), not opened |
+| Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | [#3598](https://github.com/iced-rs/iced/pull/3598), open |
 
 The lifecycle PR also tests whether upstream is more open to mobile now. It
 is correct winit usage on every platform and mentions no mobile platform. If

@@ -93,8 +93,8 @@ pub trait Compositor: Sized {
         background_color: Color,
     ) -> Vec<u8>;
 
-    /// Returns `true` if the graphics device was lost and the [`Compositor`]
-    /// must be recreated.
+    /// Returns `true` if the graphics device of the [`Compositor`] was lost
+    /// and it must be recreated.
     fn is_lost(&self) -> bool {
         false
     }

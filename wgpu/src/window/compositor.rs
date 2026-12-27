@@ -209,25 +209,26 @@ impl Compositor {
 
         log::info!("Selected format: {format:?} with alpha mode: {alpha_mode:?}");
 
+        // Last resort: the adapter's own limits
         #[cfg(target_arch = "wasm32")]
-        let limits = [wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())];
+        let limits = [
+            wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            adapter.limits(),
+        ];
 
         #[cfg(not(target_arch = "wasm32"))]
         let limits = [
             wgpu::Limits::default().using_resolution(adapter.limits()),
             wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            adapter.limits(),
         ];
 
-        // `max_non_sampler_bindings` only sizes the up-front d3d12 descriptor heap;
-        // no pipeline needs 2048 bindings.
-        let limits = limits
-            .into_iter()
-            .map(|limits| wgpu::Limits {
-                max_non_sampler_bindings: 2048,
-                ..limits
-            })
-            // Last resort for adapters (e.g. mobile GPUs) below both presets
-            .chain(std::iter::once(adapter.limits()));
+        let last_resort = limits.len() - 1;
+
+        let limits = limits.into_iter().map(|limits| wgpu::Limits {
+            max_non_sampler_bindings: limits.max_non_sampler_bindings.min(2048),
+            ..limits
+        });
 
         // Request SHADER_F16 only if the adapter supports it (e.g., not available in WebGL2)
         let required_features = if adapter.features().contains(wgpu::Features::SHADER_F16) {
@@ -238,7 +239,7 @@ impl Compositor {
 
         let mut errors = Vec::new();
 
-        for required_limits in limits {
+        for (i, required_limits) in limits.enumerate() {
             let result = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("iced_wgpu::window::compositor device descriptor"),
@@ -256,13 +257,19 @@ impl Compositor {
 
                     device.set_device_lost_callback({
                         let is_lost = is_lost.clone();
+                        let shell = shell.clone();
 
                         move |reason, message| {
                             log::error!("Graphics device lost ({reason:?}): {message}");
 
                             is_lost.store(true, atomic::Ordering::Relaxed);
+                            shell.request_redraw();
                         }
                     });
+
+                    // Below the presets, pipelines may exceed the device limits
+                    let scope = (i == last_resort)
+                        .then(|| device.push_error_scope(wgpu::ErrorFilter::Validation));
 
                     let engine = Engine::new(
                         &adapter,
@@ -272,6 +279,13 @@ impl Compositor {
                         settings.antialiasing,
                         shell,
                     );
+
+                    if let Some(scope) = scope
+                        && let Some(error) = scope.pop().await
+                    {
+                        log::error!("Pipeline creation failed with {required_limits:?}: {error}");
+                        break;
+                    }
 
                     return Ok(Compositor {
                         instance: instance.clone(),

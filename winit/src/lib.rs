@@ -611,12 +611,10 @@ async fn run_instance<P>(
                     }
                 }
 
-                let window_theme = window
-                    .theme()
-                    .map(conversion::theme_mode)
-                    .unwrap_or_default();
-
-                if system_theme != window_theme {
+                // winit has no theme for new windows on X11 and Wayland
+                if let Some(window_theme) = window.theme().map(conversion::theme_mode)
+                    && system_theme != window_theme
+                {
                     system_theme = window_theme;
 
                     runtime.broadcast(subscription::Event::SystemThemeChanged(window_theme));

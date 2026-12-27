@@ -32,13 +32,13 @@ const CLASS: &str = "rs.iced.android.IcedHelper";
 /// An `IcedHelper` attached to an activity.
 pub struct Helper {
     vm: JavaVM,
-    activity: usize,
     object: Global<JObject<'static>>,
 }
 
 static HELPER: Mutex<Option<Arc<Helper>>> = Mutex::new(None);
 
-/// Loads the helper into the given activity, unless it is there already.
+/// Loads the helper into the given activity, unless one is loaded: the
+/// activity only changes across event loops, and [`detach`] runs between them.
 /// Returns whether it loaded a new one.
 ///
 /// # Safety
@@ -47,10 +47,7 @@ static HELPER: Mutex<Option<Arc<Helper>>> = Mutex::new(None);
 pub unsafe fn attach(vm: *mut c_void, activity: *mut c_void) -> bool {
     let mut helper = HELPER.lock().unwrap_or_else(PoisonError::into_inner);
 
-    if helper
-        .as_ref()
-        .is_some_and(|helper| helper.activity == activity as usize)
-    {
+    if helper.is_some() {
         return false;
     }
 
@@ -72,11 +69,7 @@ pub unsafe fn attach(vm: *mut c_void, activity: *mut c_void) -> bool {
         Ok(object) => {
             log::info!("Loaded {CLASS}");
 
-            *helper = Some(Arc::new(Helper {
-                vm,
-                activity: activity as usize,
-                object,
-            }));
+            *helper = Some(Arc::new(Helper { vm, object }));
 
             true
         }
@@ -86,6 +79,11 @@ pub unsafe fn attach(vm: *mut c_void, activity: *mut c_void) -> bool {
             false
         }
     }
+}
+
+/// Drops the helper, once its activity's event loop has ended.
+pub fn detach() {
+    *HELPER.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 /// Runs `f` with the helper, if loaded, on the current thread.

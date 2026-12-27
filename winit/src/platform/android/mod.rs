@@ -80,22 +80,26 @@ mod shell {
         sent: Option<(InputMethod, u64)>,
     }
 
-    static STATE: Mutex<State> = Mutex::new(State {
-        session: Session::new(),
-        insets: None,
-        insets_window: None,
-        signals: None,
-        is_woken: false,
-        queued: 0,
-        applied: 0,
-        sent: None,
-    });
+    static STATE: Mutex<State> = Mutex::new(State::new());
 
     fn state() -> MutexGuard<'static, State> {
         STATE.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     impl State {
+        const fn new() -> Self {
+            Self {
+                session: Session::new(),
+                insets: None,
+                insets_window: None,
+                signals: None,
+                is_woken: false,
+                queued: 0,
+                applied: 0,
+                sent: None,
+            }
+        }
+
         fn signal(&mut self, signal: Signal) {
             if let Some(signals) = &self.signals
                 && signals.unbounded_send(signal).is_err()
@@ -158,9 +162,7 @@ mod shell {
         let theme = java::system_theme();
         let mut state = state();
 
-        // A new helper has sent no edits and knows no field.
-        state.applied = 0;
-        state.queued = 0;
+        // A helper that loaded late missed earlier requests: resend.
         state.sent = state.sent.take().map(|(sent, _)| (sent, u64::MAX));
         state.wake();
 
@@ -169,6 +171,13 @@ mod shell {
         }
 
         theme
+    }
+
+    /// Forgets the activity once the event loop has ended: a recreated
+    /// activity calls `android_main` again, with a new event loop.
+    pub fn exited() {
+        java::detach();
+        *state() = State::new();
     }
 
     /// Returns the [`Signal`]s of the helper. Replaces any earlier receiver.

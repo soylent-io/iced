@@ -469,6 +469,7 @@ where
     {
         let mut runner = runner;
         let _ = event_loop.run_app(&mut runner);
+        platform::exited();
 
         runner.error.map(Err).unwrap_or(Ok(()))
     }

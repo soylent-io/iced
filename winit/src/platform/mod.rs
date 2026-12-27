@@ -46,6 +46,12 @@ pub(crate) fn resumed(
     None
 }
 
+/// Runs after the event loop has ended.
+pub(crate) fn exited() {
+    #[cfg(target_os = "android")]
+    android::exited();
+}
+
 /// Runs when the shell creates a window.
 pub(crate) fn window_created(_window: &winit::window::Window) {
     #[cfg(target_os = "ios")]

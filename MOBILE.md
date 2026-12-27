@@ -17,7 +17,9 @@ this fork carries it.
   there are no native-widget backends.
 - **Survive the mobile lifecycle.** Render surfaces are dropped on suspend
   and recreated on resume, keeping application state and the GPU device.
-  Activity destruction is never treated as an application exit.
+  Closing a window never exits the application. On Android, a destroyed
+  activity ends the event loop; a relaunch starts the application again in
+  the same process.
 - **Touch first.** Tap to focus, caret placement, long-press selection with
   cut/copy/paste, hover cleared when a finger lifts.
 - **Real text input.** The soft keyboard follows field focus. IME
@@ -91,6 +93,7 @@ once they merge.
 | Build gates and renderer selection | `src/lib.rs`, `renderer/`, `Cargo.toml` | ~130 | stays in the fork |
 | System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
 | iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
+| winit: on Android, end the event loop on `Destroy` and allow a new one | soylent-io/winit `mobile` (one commit on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~20 | upstream winit ([rust-windowing/winit#4303](https://github.com/rust-windowing/winit/issues/4303)), then iced-rs/winit |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
 
 ## Upstream PRs

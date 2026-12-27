@@ -184,7 +184,10 @@ adb logcat --pid "$(adb shell pidof rs.iced.demo)"
   on iOS.
 - If the Vulkan surface or device cannot be set up, iced falls back to
   OpenGL ES.
-- Back press followed by a relaunch: not measured yet (task 11.2).
+- If Android destroys the activity while the process lives (Back,
+  `finish()` or a recreation), the event loop ends and `main` returns. A relaunched activity calls
+  `android_main` again, which starts the application anew: its state is not
+  kept.
 
 ### Device checklist
 
@@ -196,6 +199,8 @@ results below.
       (`adb shell pidof rs.iced.demo`).
 - [ ] `counter`: rotate and toggle dark mode; it keeps its value.
 - [ ] `counter`: Back, then relaunch from the launcher; it starts.
+- [ ] `counter`: with the developer option "Don't keep activities", Home and
+      reopen; no ANR, and it starts again with the same PID.
 - [ ] `counter`: `adb shell am send-trim-memory rs.iced.demo RUNNING_CRITICAL`;
       it keeps rendering.
 - [ ] `todos`, `multitouch`, `scrollable`, `tour`: as on iOS.

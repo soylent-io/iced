@@ -279,6 +279,12 @@ where
     }
 
     /// Sets the message that will be produced when the [`PickList`] is closed.
+    ///
+    /// An open [`PickList`] closes on a press outside of its menu, or on
+    /// [`Escape`] or [`BrowserBack`].
+    ///
+    /// [`Escape`]: keyboard::key::Named::Escape
+    /// [`BrowserBack`]: keyboard::key::Named::BrowserBack
     pub fn on_close(mut self, on_close: Message) -> Self {
         self.on_close = Some(on_close);
         self
@@ -526,6 +532,21 @@ where
 
                     shell.capture_event();
                 }
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key:
+                    keyboard::Key::Named(
+                        keyboard::key::Named::Escape | keyboard::key::Named::BrowserBack,
+                    ),
+                ..
+            }) if state.is_open => {
+                state.is_open = false;
+
+                if let Some(on_close) = &self.on_close {
+                    shell.publish(on_close.clone());
+                }
+
+                shell.capture_event();
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
                 state.keyboard_modifiers = *modifiers;

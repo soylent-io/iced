@@ -1,0 +1,25 @@
+name: Mobile
+on: [push, pull_request, workflow_dispatch]
+env:
+  LINT_PACKAGES: --package iced --package iced_winit --package iced_mobile_demo --features iced_mobile_demo/counter
+jobs:
+  ios:
+    runs-on: macOS-latest
+    steps:
+    - uses: hecrj/setup-rust-action@v2
+      with:
+        components: clippy
+        targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+    - uses: actions/checkout@master
+    - uses: Swatinem/rust-cache@v2
+    - name: Check lints
+      run: |
+        for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
+          cargo clippy $LINT_PACKAGES --target $target --no-deps -- -D warnings
+        done
+    - name: Install XcodeGen
+      run: brew install xcodegen
+    - name: Build demo for the simulator
+      run: |
+        xcodegen generate --spec mobile/ios/project.yml
+        xcodebuild -project mobile/ios/IcedDemo.xcodeproj -scheme IcedDemo -sdk iphonesimulator -configuration Debug -derivedDataPath $RUNNER_TEMP/xcode ICED_EXAMPLE=counter build

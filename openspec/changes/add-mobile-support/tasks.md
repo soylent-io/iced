@@ -85,7 +85,7 @@ Build hosts:
 
 ## 8. M1 integration
 
-- [ ] 8.1 Add the macOS job to `.github/workflows/mobile.yml` (iOS `cargo check` for all three targets, plus the simulator `xcodebuild`). Verify it passes on the `mobile` branch in soylent-io/iced.
+- [x] 8.1 Add the macOS job to `.github/workflows/mobile.yml` (iOS `cargo check` for all three targets, plus the simulator `xcodebuild`). Verify it passes on the `mobile` branch in soylent-io/iced.
 - [ ] 8.2 Rebase `mobile` onto current `iced-rs/iced` master and update `mobile/REBASE.md`. Verify desktop CI and the iOS job both pass.
 - [ ] 8.3 Run the `docs/mobile.md` iOS checklist (`counter`, `todos`, `multitouch`, `scrollable`, `tour`) on the simulator and, when available, an iPhone. Record the results.
 

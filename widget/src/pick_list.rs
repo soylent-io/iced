@@ -278,6 +278,11 @@ where
     }
 
     /// Sets the message that will be produced when the [`PickList`] is closed.
+    ///
+    /// An open [`PickList`] closes on a press outside of its menu or on
+    /// [`Escape`].
+    ///
+    /// [`Escape`]: keyboard::key::Named::Escape
     pub fn on_close(mut self, on_close: Message) -> Self {
         self.on_close = Some(on_close);
         self
@@ -443,18 +448,24 @@ where
 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+            | Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) if state.is_open => {
+                // Event wasn't processed by overlay, so cursor was clicked either outside its
+                // bounds or on the drop-down, or Escape was pressed; either way we close it.
+                state.is_open = false;
+
+                if let Some(on_close) = &self.on_close {
+                    shell.publish(on_close.clone());
+                }
+
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
-                if state.is_open {
-                    // Event wasn't processed by overlay, so cursor was clicked either outside its
-                    // bounds or on the drop-down, either way we close the overlay.
-                    state.is_open = false;
-
-                    if let Some(on_close) = &self.on_close {
-                        shell.publish(on_close.clone());
-                    }
-
-                    shell.capture_event();
-                } else if cursor.is_over(layout.bounds()) {
+                if cursor.is_over(layout.bounds()) {
                     let selected = self.selected.as_ref().map(Borrow::borrow);
 
                     state.is_open = true;

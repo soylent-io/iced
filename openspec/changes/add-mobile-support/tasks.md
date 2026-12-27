@@ -27,8 +27,8 @@ Build hosts:
 
 ## 2. iOS packaging
 
-- [x] 2.1 Create the `mobile/demo` host crate with a `[[bin]]` for iOS and one feature per example (`counter`, `todos`, `multitouch`, `scrollable`, `tour`) using `#[path]` includes. Verify `cargo check -p iced_mobile_demo --features counter --target x86_64-apple-ios` passes.
-- [ ] 2.2 Add `mobile/ios/project.yml` (XcodeGen) plus a cargo build script that bundles the `demo` binary. Verify `xcodebuild` builds for the simulator on acola-builder-macos, and that `xcrun simctl launch` starts the app, with iced's startup line in `simctl spawn booted log`.
+- [x] 2.1 Create the `mobile/demo` host crate with one feature per example (`counter`, `todos`, `multitouch`, `scrollable`, `tour`): one `[[bin]]` per example built from its own `main.rs` for iOS, and a `build.rs` wrapper for the Android `cdylib` (D11). Verify `cargo check -p iced_mobile_demo --features counter --target x86_64-apple-ios` passes.
+- [ ] 2.2 Add `mobile/ios/project.yml` (XcodeGen) plus a cargo build script that bundles the `demo` binary. Verify `xcodebuild` builds for the simulator on acola-builder-macos, and that `xcrun simctl launch` starts the app, with iced's startup line in `simctl spawn booted log`. The simulator `xcodebuild` passes in CI (`mobile.yml`, run 52104046632); `simctl launch` is still pending.
 - [ ] 2.3 Check whether the current iOS SDK refuses non-UIScene launches. If it does, fork `iced-rs/winit` at rev `48116469` to `soylent-io/winit` `iced-mobile`, add a scene delegate following winit PR #4888, point the workspace dependency at it, and add a scene manifest to `Info.plist`. Verify launch on the simulator with the current Xcode.
 - [ ] 2.4 Document iOS in `docs/mobile.md`: prerequisites (Xcode, rustup targets, XcodeGen), build and run commands, and the device checklist. Verify the documented commands for `counter` run as written.
 

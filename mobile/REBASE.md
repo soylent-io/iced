@@ -23,6 +23,10 @@ Rebase at least every two weeks:
 6. Push `mobile` with `--force-with-lease` and check that the desktop
    workflows and `.github/workflows/mobile.yml` pass.
 
+Rebasing rewrites `mobile`, so every rebase force-pushes it. Release tags
+(`v*`, such as `v26.12.0-rc0`) keep the old commits reachable: never move or
+delete an existing tag. Apps pin a tag, not the branch.
+
 ## Last rebase
 
 - 2026-12-27: upstream base `1778a675d` (2026-12-11, "Update `cryoglyph`

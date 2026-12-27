@@ -104,8 +104,11 @@ Run on the simulator and, when available, an iPhone. Record the results below.
 
 - The `tour` example loads `ferris.png` from the example's source directory,
   which does not exist on the device, so the image page shows no image.
-- Text input, safe-area insets, clipboard, system fonts and the system theme
-  are not wired up on iOS yet.
+- Caret moves that UIKit makes outside a composition are dropped.
+- Hardware keys reach iced only while a text field is focused. Keys do not
+  repeat, and Shift+Enter arrives as Enter.
+- The number pad has no minus or return key.
+- cosmic-text uses its Linux font fallback lists on iOS, not the Apple ones.
 
 ## Android
 
@@ -196,3 +199,10 @@ results below.
 - [ ] `counter`: `adb shell am send-trim-memory rs.iced.demo RUNNING_CRITICAL`;
       it keeps rendering.
 - [ ] `todos`, `multitouch`, `scrollable`, `tour`: as on iOS.
+
+### Known limitations
+
+- `tour` shows no image, as on iOS.
+- Caret moves that the input method makes outside a composition are dropped.
+- The OpenGL ES fallback covers only a missing surface format or a failed
+  device request.

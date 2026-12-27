@@ -183,6 +183,9 @@ impl<R: text::Renderer> Input<R> {
                     shell.request_redraw();
                     shell.capture_event();
                 }
+                editor::Update::Capture => {
+                    shell.capture_event();
+                }
                 editor::Update::Unfocus => {
                     shell.request_redraw();
                 }
@@ -337,6 +340,10 @@ impl<R: text::Renderer> Input<R> {
 
     pub fn input_method(&self, position: Point) -> InputMethod<&str> {
         self.state.input_method(&self.editor, position)
+    }
+
+    pub fn cancel_touch(&mut self) {
+        self.state.cancel_touch();
     }
 }
 

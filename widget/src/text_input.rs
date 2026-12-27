@@ -365,6 +365,8 @@ where
                 state.value = state.input.value();
                 state.transaction = Some(shell.publish_and_track(on_input(state.value.clone())));
             }
+        } else {
+            state.input.cancel_touch();
         }
 
         let status = if is_disabled {

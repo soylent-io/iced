@@ -393,11 +393,13 @@ where
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
+        let state = tree.state.downcast_mut::<State<Parser>>();
+
         let Some(on_edit) = self.on_edit.as_ref() else {
+            state.editor.cancel_touch();
             return;
         };
 
-        let state = tree.state.downcast_mut::<State<Parser>>();
         let is_redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_now)),);
 
         let editor = &self.content.0.borrow().editor;
@@ -413,6 +415,9 @@ where
                     shell.capture_event();
                 }
                 editor::Update::Release => {}
+                editor::Update::Capture => {
+                    shell.capture_event();
+                }
                 editor::Update::Custom(message) => {
                     shell.publish(message);
                     shell.capture_event();

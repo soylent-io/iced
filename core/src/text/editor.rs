@@ -8,7 +8,6 @@ use crate::renderer;
 use crate::text::highlighter;
 use crate::text::{self, Alignment, LineHeight, Position, Wrapping};
 use crate::time::{Duration, Instant};
-use crate::touch;
 use crate::widget::operation::{Focusable, TextInput};
 use crate::window;
 use crate::{
@@ -17,6 +16,8 @@ use crate::{
 
 use std::borrow::Cow;
 use std::sync::Arc;
+
+mod gesture;
 
 /// A component that can be used by widgets to edit multi-line text.
 pub trait Editor: Sized + Default {
@@ -318,12 +319,22 @@ pub struct State {
     last_click: Option<mouse::Click>,
     is_dragging: bool,
     partial_scroll: f32,
+    touch: Option<gesture::Touch>,
 }
 
 impl State {
     /// Creates a new [`State`].
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Registers a click at the given text `position` and returns its
+    /// [`Action`].
+    fn click(&mut self, position: Point) -> Action {
+        let click = mouse::Click::new(position, mouse::Button::Left, self.last_click);
+        self.last_click = Some(click);
+
+        Action::Click(click.position(), click.kind())
     }
 
     /// Updates the [`State`] for the given [`Editor`] and returns any relevant [`Update`].
@@ -390,20 +401,10 @@ impl State {
                         let cursor_position =
                             cursor_position - Vector::new(padding.left, padding.top);
 
-                        let click = mouse::Click::new(
-                            cursor_position,
-                            mouse::Button::Left,
-                            self.last_click,
-                        );
-
                         self.focus = Some(Focus::now());
-                        self.last_click = Some(click);
                         self.is_dragging = true;
 
-                        Some(Update::Action(Action::Click(
-                            click.position(),
-                            click.kind(),
-                        )))
+                        Some(Update::Action(self.click(cursor_position)))
                     } else if self.focus.is_some() {
                         self.focus = None;
 
@@ -450,47 +451,7 @@ impl State {
                 }
                 _ => None,
             },
-            Event::Touch(event) => match event {
-                touch::Event::FingerPressed { .. } => {
-                    if let Some(cursor_position) = cursor.position_in(bounds) {
-                        let cursor_position =
-                            cursor_position - Vector::new(padding.left, padding.top);
-
-                        let click = mouse::Click::new(
-                            cursor_position,
-                            mouse::Button::Left,
-                            self.last_click,
-                        );
-
-                        self.focus = Some(Focus::now());
-                        self.last_click = Some(click);
-                        self.is_dragging = true;
-
-                        Some(Update::Action(Action::Click(
-                            click.position(),
-                            click.kind(),
-                        )))
-                    } else if self.focus.is_some() {
-                        self.focus = None;
-
-                        Some(Update::Unfocus)
-                    } else {
-                        None
-                    }
-                }
-                touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. } => {
-                    self.is_dragging = false;
-
-                    Some(Update::Release)
-                }
-                touch::Event::FingerMoved { .. } if self.is_dragging => {
-                    let position =
-                        cursor.position_in(bounds)? - Vector::new(padding.left, padding.top);
-
-                    Some(Update::Action(Action::Drag(position)))
-                }
-                touch::Event::FingerMoved { .. } => None,
-            },
+            Event::Touch(event) => self.touch(event, bounds, padding, cursor),
             Event::InputMethod(event) => match event {
                 input_method::Event::Opened | input_method::Event::Closed => {
                     let is_open = matches!(event, input_method::Event::Opened);
@@ -947,6 +908,8 @@ pub enum Update<Message> {
     Action(Action),
     /// The [`Editor`] just gained focus.
     Focus,
+    /// The event must be captured, with no other effect.
+    Capture,
     /// The [`Editor`] just lost focus.
     Unfocus,
     /// The [`Editor`] changed its [`InputMethod`].

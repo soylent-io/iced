@@ -2,13 +2,26 @@
 //! with simulated fingers.
 use iced_test::{Simulator, selector};
 use iced_widget::core::widget::Id;
-use iced_widget::core::{Length, Rectangle, Theme, Vector, Widget};
-use iced_widget::{Renderer, button, checkbox, column, radio, scrollable, space, toggler};
+use iced_widget::core::{Length, Point, Rectangle, Theme, Vector, Widget};
+use iced_widget::text_editor::{self, Content};
+use iced_widget::{
+    Renderer, button, checkbox, column, radio, scrollable, space, text_input, toggler,
+};
 
 fn simulate<'a, M: 'a>(
     element: impl Widget<M, Theme, Renderer> + 'a,
 ) -> Simulator<'a, M, Theme, Renderer> {
     Simulator::new(element)
+}
+
+fn bounds<'a, M: 'a>(
+    simulator: &mut Simulator<'a, M, Theme, Renderer>,
+    id: &'static str,
+) -> Rectangle {
+    simulator
+        .find(selector::id(Id::new(id)))
+        .expect("Find widget")
+        .bounds()
 }
 
 fn visible_bounds<'a, M: 'a>(
@@ -19,6 +32,171 @@ fn visible_bounds<'a, M: 'a>(
         .find(selector::id(Id::new(id)))
         .expect("Find widget")
         .visible_bounds()
+}
+
+fn is_focused<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>) -> bool {
+    simulator.find(selector::is_focused()).is_ok()
+}
+
+const INPUT: &str = "input";
+
+fn input(value: &str) -> text_input::TextInput<'_, String> {
+    text_input("placeholder", value)
+        .id(INPUT)
+        .on_input(|value| value)
+}
+
+/// The left edge of the text of a field, before its first character.
+fn start(bounds: Rectangle) -> Point {
+    Point::new(bounds.x + 6.0, bounds.center_y())
+}
+
+/// The right end of a field, past its last character.
+fn end(bounds: Rectangle) -> Point {
+    Point::new(bounds.x + bounds.width - 2.0, bounds.center_y())
+}
+
+#[test]
+fn tap_focuses_empty_text_input() {
+    let mut simulator = simulate(input(""));
+    let bounds = bounds(&mut simulator, INPUT);
+
+    let _ = simulator.press_finger(bounds.center());
+    assert!(!is_focused(&mut simulator), "focus waits for the lift");
+
+    let _ = simulator.lift_finger();
+    assert!(is_focused(&mut simulator));
+
+    let _ = simulator.typewrite("a");
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("a"));
+}
+
+/// Taps the end of the field, then its start, and types.
+fn tap_caret_and_type(field: text_input::TextInput<'_, String>) -> Option<String> {
+    let mut simulator = simulate(field);
+    let bounds = bounds(&mut simulator, INPUT);
+
+    let _ = simulator.tap(end(bounds));
+    let _ = simulator.tap(start(bounds));
+    let _ = simulator.typewrite("X");
+
+    simulator.into_messages().last()
+}
+
+#[test]
+fn tap_places_caret_in_text_input() {
+    assert_eq!(
+        tap_caret_and_type(input("hello")).as_deref(),
+        Some("Xhello")
+    );
+}
+
+#[test]
+fn tap_places_caret_in_secure_text_input() {
+    assert_eq!(
+        tap_caret_and_type(input("hello").secure(true)).as_deref(),
+        Some("Xhello")
+    );
+}
+
+#[test]
+fn tap_outside_unfocuses_text_input() {
+    let mut simulator = simulate(column![input(""), space().height(200)]);
+    let bounds = bounds(&mut simulator, INPUT);
+
+    let _ = simulator.tap(bounds.center());
+    assert!(is_focused(&mut simulator));
+
+    let _ = simulator.tap(Point::new(bounds.center_x(), bounds.y + 100.0));
+    assert!(!is_focused(&mut simulator));
+
+    let _ = simulator.typewrite("a");
+    assert_eq!(simulator.into_messages().count(), 0);
+}
+
+#[test]
+fn drag_selects_in_focused_text_input() {
+    let mut simulator = simulate(input("hello"));
+    let bounds = bounds(&mut simulator, INPUT);
+
+    let _ = simulator.tap(start(bounds));
+    let _ = simulator.press_finger(start(bounds));
+    let _ = simulator.move_finger(end(bounds));
+    let _ = simulator.lift_finger();
+    let _ = simulator.typewrite("Z");
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("Z"));
+}
+
+#[test]
+fn drag_over_unfocused_text_input_scrolls() {
+    let mut simulator = simulate(
+        scrollable(column![input("hello"), space().height(2000)])
+            .id("scrollable")
+            .height(300),
+    );
+    let bounds = bounds(&mut simulator, INPUT);
+
+    let _ = simulator.press_finger(bounds.center());
+    let _ = simulator.move_finger(bounds.center() - Vector::new(0.0, 50.0));
+    let _ = simulator.lift_finger();
+
+    assert!(!is_focused(&mut simulator));
+
+    simulator.draw(&Theme::Light);
+    assert_eq!(visible_bounds(&mut simulator, INPUT), None, "scrolled out");
+}
+
+#[test]
+fn tap_places_caret_in_text_editor() {
+    let content = Content::with_text("hello");
+
+    let actions: Vec<text_editor::Action> = {
+        let mut simulator = simulate(
+            iced_widget::text_editor(&content)
+                .id("editor")
+                .on_action(|action| action),
+        );
+        let bounds = bounds(&mut simulator, "editor");
+
+        let _ = simulator.tap(Point::new(bounds.x + bounds.width - 2.0, bounds.y + 10.0));
+        assert!(is_focused(&mut simulator));
+
+        let _ = simulator.tap(Point::new(bounds.x + 6.0, bounds.y + 10.0));
+        let _ = simulator.typewrite("X");
+
+        simulator.into_messages().collect()
+    };
+
+    let mut content = content;
+
+    for action in actions {
+        content.perform(action);
+    }
+
+    assert_eq!(content.text(), "Xhello");
+}
+
+#[test]
+fn tap_outside_unfocuses_text_editor() {
+    let content = Content::with_text("hello");
+
+    let mut simulator = simulate(column![
+        iced_widget::text_editor(&content)
+            .id("editor")
+            .on_action(|action| action),
+        space().height(200),
+    ]);
+    let bounds = bounds(&mut simulator, "editor");
+
+    let _ = simulator.tap(bounds.center());
+    assert!(is_focused(&mut simulator));
+
+    let _ = simulator.tap(Point::new(
+        bounds.center_x(),
+        bounds.y + bounds.height + 100.0,
+    ));
+    assert!(!is_focused(&mut simulator));
 }
 
 /// Drags from the center of the given widget, inside a tall scrollable list,
@@ -178,4 +356,26 @@ fn mouse_area_is_released_when_drag_scrolls() {
         simulator.into_messages().collect::<Vec<_>>(),
         [Message::Press, Message::Release]
     );
+}
+
+#[test]
+fn tap_focuses_text_input_disabled_mid_touch() {
+    fn view(enabled: bool) -> impl Widget<String, Theme, Renderer> {
+        text_input("placeholder", "")
+            .id(INPUT)
+            .on_input_maybe(enabled.then_some(|value| value))
+    }
+
+    let mut simulator = simulate(view(true));
+    let bounds = bounds(&mut simulator, INPUT);
+
+    let _ = simulator.press_finger(bounds.center());
+
+    let mut simulator = simulator.rebuild(view(false));
+    let _ = simulator.lift_finger();
+
+    let mut simulator = simulator.rebuild(view(true));
+    let _ = simulator.tap(bounds.center());
+
+    assert!(is_focused(&mut simulator));
 }

@@ -64,6 +64,50 @@ push. Simulator, emulator and device checks are still pending, as is the
 first upstream rebase. [tasks.md](openspec/changes/add-mobile-support/tasks.md)
 tracks each task.
 
+## What stays in the fork
+
+The fork's changes against upstream master, by area. Line counts are
+approximate (added plus removed, tests included). New files rarely conflict
+on a rebase; edits to shared upstream files do. Upstream PR branches are
+being prepared for the desktop-relevant parts, so the fork can drop them
+once they merge.
+
+| Area | Main files | Lines | Where it goes |
+|---|---|---|---|
+| iOS and Android platform code | `winit/src/platform/` (incl. `IcedHelper.java`) | ~4,700, new files | stays in the fork |
+| Shell lifecycle and platform hooks | `winit/src/lib.rs`, `winit/src/window.rs`, `winit/src/clipboard.rs`, `winit/build.rs`, `winit/Cargo.toml` | ~750 | stays in the fork (largest rebase hot spot) |
+| Text input and IME (surrounding text, input purpose) | `core/src/text/input.rs`, `core/src/text/editor/surrounding.rs`, `core/src/input_method.rs`, IME tests | ~850 | stays in the fork |
+| Safe area and keyboard insets | `core/src/window/insets.rs`, `runtime/src/window/safe_area.rs`, `ensure_visible`, `Scrollable::translate_to`, tests | ~700 | stays in the fork |
+| Build gates and renderer selection | `src/lib.rs`, `renderer/`, `Cargo.toml` | ~130 | stays in the fork |
+| System font families | `graphics/src/text.rs` | ~100 | stays in the fork |
+| Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
+| Touch in widgets | `widget/src/{tap,text_input,text_editor,scrollable,checkbox,toggler,mouse_area,pick_list}.rs`, `overlay/edit_menu.rs`, `core/src/text/editor/gesture.rs`, `winit/src/window/state.rs`, touch tests | ~1,600 | upstream PR stack (desktop touchscreens, web) |
+| wgpu limits and device-loss fallback | `wgpu/src/window/compositor.rs` | ~100 | upstream PR |
+| Clippy 1.101 fix | `vello_cpu/src/layer.rs` | 1 | upstream PR (temporary fork fix until then) |
+| `fail-fast: false` in tests | `.github/workflows/test.yml` | 1 | stays until upstream's beta regression is fixed |
+
+## Upstream PRs
+
+PRs to iced-rs/iced that would shrink the fork. They are framed for desktop
+touchscreens and the web, since upstream doesn't take mobile code. Branches
+live in soylent-io/iced; none is opened yet. Branch names and the touch split
+are provisional until the branches are pushed.
+
+| PR | Branch | Base | Status |
+|---|---|---|---|
+| Clear hover when the last finger lifts | `upstream/touch-hover` | `master` | being prepared |
+| Tell taps from drags in widgets inside `scrollable` | `upstream/touch-tap-slop` | `master` | being prepared |
+| `text_input`: tap to focus, caret placement, drag-select | `upstream/touch-text-input` | touch PRs below it, if needed | being prepared |
+| `text_editor`: the same for the editor | `upstream/touch-text-editor` | `upstream/touch-text-input` | being prepared |
+| Long-press edit menu (cut, copy, paste) | `upstream/touch-edit-menu` | the text PRs | planned, optional |
+| wgpu: fall back to the adapter's limits | `upstream/wgpu-limits` | `master` | being prepared |
+| wgpu: recover from a lost device | `upstream/wgpu-device-loss` | `master` | being prepared |
+| Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | being prepared |
+
+Earlier upstream decisions on mobile: #302 and #891 (declined), PR #631
+(native UIKit widgets, closed 2021) and PR #3099 (declined Nov 2025: "no
+interest in maintaining anything related to Android or iOS").
+
 ## Comparison
 
 How other Rust toolkits do mobile, from source-level research on each

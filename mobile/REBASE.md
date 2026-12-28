@@ -110,7 +110,7 @@ Drop each one once upstream has its own fix.
 
 `winit` comes from the `mobile` branch of soylent-io/winit, pinned by `rev`
 in `Cargo.toml`. The branch is iced-rs/winit `2026-10-02` (`48116469`, the
-rev upstream iced pins) plus three Android commits. Desktop builds the same
+rev upstream iced pins) plus four Android commits. Desktop builds the same
 code as upstream.
 
 - The event loop ends on `MainEvent::Destroy` and a new one can be built
@@ -123,6 +123,10 @@ code as upstream.
 - The night mode is read from the activity's `Resources` (JNI): the
   `AConfiguration` android-activity reloads on `ConfigChanged` keeps the
   night mode the activity was created with, so a live switch was missed.
+- A pending redraw waits up to 8 ms after a key, 100 ms per burst, under
+  NativeActivity: Android sends the next key only once the last is handled,
+  so drawing between keys ran a burst at one key per frame and keys went
+  stale after 10 s.
 
 When upstream iced moves to a new iced-rs/winit rev:
 

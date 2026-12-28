@@ -126,7 +126,9 @@ code as upstream.
 - A pending redraw waits up to 8 ms after a key, 100 ms per burst, under
   NativeActivity: Android sends the next key only once the last is handled,
   so drawing between keys ran a burst at one key per frame and keys went
-  stale after 10 s.
+  stale after 10 s. A key held by the IME (`pre_dispatch`) holds the redraw
+  up to 50 ms, and once keys come within a frame the waits scale with the
+  last frame time, so slow frames and CPU starvation still drain a burst.
 
 When upstream iced moves to a new iced-rs/winit rev:
 

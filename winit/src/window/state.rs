@@ -252,7 +252,7 @@ where
             .unwrap_or_default();
 
         if self.theme_mode != new_mode {
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "ios")))]
             {
                 window.set_theme(conversion::window_theme(new_mode));
 
@@ -267,10 +267,11 @@ where
                 }
             }
 
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
             {
-                // mundy always notifies system theme changes, so we
-                // just restore the default theme mode.
+                // System theme changes are always notified here (mundy on
+                // Linux; on mobile `set_theme` is a no-op), so we just
+                // restore the default theme mode.
                 let new_mode = if new_mode == theme::Mode::None {
                     theme::Base::mode(&self.default_theme)
                 } else {

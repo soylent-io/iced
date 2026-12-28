@@ -110,7 +110,7 @@ Drop each one once upstream has its own fix.
 
 `winit` comes from the `mobile` branch of soylent-io/winit, pinned by `rev`
 in `Cargo.toml`. The branch is iced-rs/winit `2026-10-02` (`48116469`, the
-rev upstream iced pins) plus two Android commits. Desktop builds the same
+rev upstream iced pins) plus three Android commits. Desktop builds the same
 code as upstream.
 
 - The event loop ends on `MainEvent::Destroy` and a new one can be built
@@ -120,6 +120,9 @@ code as upstream.
   of the configuration, and `ConfigChanged` sends `ThemeChanged` when it
   changes. Without it, iced sees no Android theme (winit 0.30 turns
   `ConfigChanged` into a `ScaleFactorChanged` only).
+- The night mode is read from the activity's `Resources` (JNI): the
+  `AConfiguration` android-activity reloads on `ConfigChanged` keeps the
+  night mode the activity was created with, so a live switch was missed.
 
 When upstream iced moves to a new iced-rs/winit rev:
 

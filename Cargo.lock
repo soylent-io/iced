@@ -1308,7 +1308,7 @@ dependencies = [
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/soylent-io/winit.git?rev=de86c865fb61d5f96d237ecbe9e17eefb3fde564#de86c865fb61d5f96d237ecbe9e17eefb3fde564"
+source = "git+https://github.com/soylent-io/winit.git?rev=17ff3a01f998bbf2eebb02ce77cbc52dc08a0908#17ff3a01f998bbf2eebb02ce77cbc52dc08a0908"
 
 [[package]]
 name = "dtor"
@@ -7009,7 +7009,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/soylent-io/winit.git?rev=de86c865fb61d5f96d237ecbe9e17eefb3fde564#de86c865fb61d5f96d237ecbe9e17eefb3fde564"
+source = "git+https://github.com/soylent-io/winit.git?rev=17ff3a01f998bbf2eebb02ce77cbc52dc08a0908#17ff3a01f998bbf2eebb02ce77cbc52dc08a0908"
 dependencies = [
  "ahash",
  "android-activity",
@@ -7025,6 +7025,7 @@ dependencies = [
  "cursor-icon",
  "dispatch2",
  "dpi",
+ "jni",
  "js-sys",
  "libc",
  "memmap2",

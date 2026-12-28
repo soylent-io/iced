@@ -1,8 +1,9 @@
 //! Text input between iced and the Android input method.
 //!
 //! This part has no JNI, so that it is tested on the host.
+use crate::core::event::{self, Event};
 use crate::core::input_method::{InputMethod, Purpose};
-use crate::core::keyboard::key;
+use crate::core::keyboard::{self, key};
 use crate::platform::ime::utf16_range;
 
 use std::ops::Range;
@@ -21,6 +22,26 @@ pub fn key(code: i32) -> Option<key::Named> {
         122 => key::Named::Home,
         123 => key::Named::End,
         _ => return None,
+    })
+}
+
+/// Whether a user interface typed into a field among its `events`: a widget
+/// captured a key press of text, Backspace or Delete. Other keys, like Enter,
+/// Tab or arrows, may submit, move focus or replace the text.
+pub fn is_typed(events: &[Event], statuses: &[event::Status]) -> bool {
+    events.iter().zip(statuses).any(|(event, status)| {
+        let Event::Keyboard(keyboard::Event::KeyPressed { key, text, .. }) = event else {
+            return false;
+        };
+
+        let is_edit = matches!(
+            key,
+            keyboard::Key::Named(key::Named::Backspace | key::Named::Delete)
+        ) || text
+            .as_ref()
+            .is_some_and(|text| !text.chars().any(char::is_control));
+
+        is_edit && *status == event::Status::Captured
     })
 }
 
@@ -141,6 +162,37 @@ mod tests {
 
         assert!(request.enabled);
         assert_eq!(request.selection, 3..4);
+    }
+
+    fn press(key: keyboard::Key, text: Option<&str>) -> Event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: text.map(Into::into),
+            repeat: false,
+        })
+    }
+
+    #[test]
+    fn captured_edit_keys_type() {
+        use event::Status::{Captured, Ignored};
+
+        let a = press(keyboard::Key::Character("a".into()), Some("a"));
+        let backspace = press(keyboard::Key::Named(key::Named::Backspace), None);
+        let enter = press(keyboard::Key::Named(key::Named::Enter), Some("\r"));
+        let tab = press(keyboard::Key::Named(key::Named::Tab), Some("\t"));
+        let down = press(keyboard::Key::Named(key::Named::ArrowDown), None);
+
+        assert!(is_typed(std::slice::from_ref(&a), &[Captured]));
+        assert!(is_typed(&[enter.clone(), backspace], &[Captured, Captured]));
+        assert!(!is_typed(&[a], &[Ignored]));
+        assert!(!is_typed(
+            &[enter, tab, down],
+            &[Captured, Captured, Captured]
+        ));
     }
 
     #[test]

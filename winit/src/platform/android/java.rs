@@ -199,7 +199,7 @@ fn load<'local>(
 }
 
 /// Calls `IcedHelper.update`.
-pub fn update(request: &ime::Request, applied: u64) {
+pub fn update(request: &ime::Request, applied: u64, typed: bool) {
     let _ = with(|env, helper| {
         let text = match &request.text {
             Some(text) => env.new_string(text)?,
@@ -209,7 +209,7 @@ pub fn update(request: &ime::Request, applied: u64) {
         env.call_method(
             helper,
             jni_str!("update"),
-            jni_sig!("(ZIILjava/lang/String;IIJ)V"),
+            jni_sig!("(ZIILjava/lang/String;IIJZ)V"),
             &[
                 JValue::Bool(request.enabled),
                 JValue::Int(request.input_type),
@@ -218,6 +218,7 @@ pub fn update(request: &ime::Request, applied: u64) {
                 JValue::Int(request.selection.start),
                 JValue::Int(request.selection.end),
                 JValue::Long(applied as i64),
+                JValue::Bool(typed),
             ],
         )?
         .v()

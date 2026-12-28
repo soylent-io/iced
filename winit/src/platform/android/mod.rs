@@ -70,6 +70,8 @@ mod shell {
         applied: u64,
         // The last request to the helper, with `applied`; `u64::MAX` resends.
         sent: Option<(InputMethod, u64)>,
+        // Whether keys edited the field since the last request.
+        typed: bool,
     }
 
     static STATE: Mutex<State> = Mutex::new(State::new());
@@ -90,6 +92,7 @@ mod shell {
                 queued: 0,
                 applied: 0,
                 sent: None,
+                typed: false,
             }
         }
 
@@ -185,6 +188,7 @@ mod shell {
     pub fn request_input_method(window: window::Id, input_method: &InputMethod) {
         let mut state = state();
         let applied = state.applied;
+        let typed = std::mem::take(&mut state.typed);
 
         state.session.set_window(window);
 
@@ -206,7 +210,7 @@ mod shell {
         state.sent = Some((input_method.clone(), applied));
         drop(state);
 
-        java::update(&ime::Request::new(input_method), applied);
+        java::update(&ime::Request::new(input_method), applied, typed);
     }
 
     /// Takes the events of the helper, and its other reports.
@@ -246,11 +250,16 @@ mod shell {
         }
     }
 
-    /// Does what Back does by default if the user interface of a window
-    /// ignored a press of Back among its `events`: Android only sees that
-    /// iced handled the key.
-    pub fn back(events: &[core::Event], statuses: &[core::event::Status]) {
+    /// Reacts to the `events` a user interface handled with `statuses`.
+    ///
+    /// Notes typing for the next request, and does what Back does by default
+    /// if it ignored a press of Back: Android only sees that iced handled it.
+    pub fn interacted(events: &[core::Event], statuses: &[core::event::Status]) {
         use crate::core::keyboard::{self, key};
+
+        if ime::is_typed(events, statuses) {
+            state().typed = true;
+        }
 
         let is_ignored = events.iter().zip(statuses).any(|(event, status)| {
             matches!(

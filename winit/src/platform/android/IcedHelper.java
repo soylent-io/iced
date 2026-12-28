@@ -96,7 +96,8 @@ public final class IcedHelper {
      * Mirrors the focused iced field.
      *
      * <p>{@code applied} is the number of edits iced has applied; the state
-     * is stale while edits sent from here are still in flight.
+     * is stale while edits sent from here are still in flight. {@code typed}
+     * says that keys iced handled changed it.
      */
     public void update(
             boolean enabled,
@@ -105,7 +106,8 @@ public final class IcedHelper {
             String text,
             int selectionStart,
             int selectionEnd,
-            long applied) {
+            long applied,
+            boolean typed) {
         activity.runOnUiThread(
                 () -> {
                     if (view != null) {
@@ -116,7 +118,8 @@ public final class IcedHelper {
                                 text,
                                 selectionStart,
                                 selectionEnd,
-                                applied);
+                                applied,
+                                typed);
                     }
                 });
     }
@@ -365,7 +368,8 @@ public final class IcedHelper {
                 String text,
                 int selectionStart,
                 int selectionEnd,
-                long applied) {
+                long applied,
+                boolean typed) {
             InputMethodManager inputMethods = helper.inputMethods;
 
             if (!enabled) {
@@ -407,7 +411,9 @@ public final class IcedHelper {
                 String committed = committedText();
 
                 if (!matches(committed) && !isShifted(committed)) {
-                    restart |= text != null && !text.equals(committed);
+                    // Like a TextView, follow typed keys with the selection
+                    // alone: a restart per key thrashes the input method.
+                    restart |= !typed && text != null && !text.equals(committed);
                     reset();
                     changed = true;
                 }

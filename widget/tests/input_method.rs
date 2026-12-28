@@ -3,7 +3,7 @@
 use iced_test::{Simulator, selector};
 use iced_widget::core::input_method::{self, InputMethod, Purpose};
 use iced_widget::core::widget::{Id, operation};
-use iced_widget::core::{Event, Point, Rectangle, Theme};
+use iced_widget::core::{Event, Point, Rectangle, Theme, keyboard};
 use iced_widget::text_editor::{self, Content};
 use iced_widget::{Renderer, text_input};
 
@@ -167,4 +167,47 @@ fn long_selection_has_no_surrounding() {
     simulator.draw(&Theme::Light);
 
     assert_eq!(enabled(&simulator).1, &None);
+}
+
+/// Double-clicks the center of a field, selecting the word under it.
+fn double_click<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>, bounds: Rectangle) {
+    simulator.point_at(bounds.center());
+    let _ = simulator.simulate(iced_test::simulator::click().chain(iced_test::simulator::click()));
+}
+
+#[test]
+fn secure_word_selection_deletes_real_value() {
+    let mut simulator = Simulator::new(input("hello").secure(true));
+    let bounds = bounds(&mut simulator, INPUT);
+
+    double_click(&mut simulator, bounds);
+    let _ = simulator.tap_key(keyboard::key::Named::Backspace);
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some(""));
+}
+
+#[test]
+fn secure_word_selection_is_replaced_by_commit() {
+    let mut simulator = Simulator::new(input("hello").secure(true));
+    let bounds = bounds(&mut simulator, INPUT);
+
+    double_click(&mut simulator, bounds);
+    let _ = simulator.simulate([Event::InputMethod(input_method::Event::Commit(
+        "new".to_owned(),
+    ))]);
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("new"));
+}
+
+#[test]
+fn word_selection_is_surrounding_selection() {
+    let mut simulator = Simulator::new(input("hello"));
+    let bounds = bounds(&mut simulator, INPUT);
+
+    double_click(&mut simulator, bounds);
+    simulator.draw(&Theme::Light);
+
+    let surrounding = enabled(&simulator).1.as_ref().expect("surrounding text");
+
+    assert_eq!(surrounding.selection, 0..5);
 }

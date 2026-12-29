@@ -73,6 +73,9 @@ selector = ["iced_runtime/selector"]
 advanced = ["iced_core/advanced", "iced_widget/advanced"]
 # Embeds Fira Sans into the final application; useful for testing and Wasm builds
 fira-sans = ["iced_renderer/fira-sans"]
+# Bundles an emoji font for Android 15+, whose system emoji font iced can't draw.
+# Its art is CC-BY 4.0: the app must credit "Twemoji by Twitter, CC-BY 4.0"
+android-emoji = ["iced_renderer/android-emoji"]
 # Enables basic text shaping by default
 basic-shaping = ["iced_core/basic-shaping"]
 # Enables advanced text shaping by default

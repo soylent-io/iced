@@ -132,21 +132,7 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
 
         // fontdb doesn't scan for system fonts on Android.
         #[cfg(target_os = "android")]
-        let fonts = fonts.into_iter().chain(
-            ["/system/fonts", "/product/fonts"]
-                .into_iter()
-                .filter_map(|dir| std::fs::read_dir(dir).ok())
-                .flatten()
-                .filter_map(|entry| {
-                    let path = entry.ok()?.path();
-                    let extension = path.extension()?.to_str()?;
-
-                    ["ttf", "otf", "ttc", "otc"]
-                        .iter()
-                        .any(|font| extension.eq_ignore_ascii_case(font))
-                        .then_some(cosmic_text::fontdb::Source::File(path))
-                }),
-        );
+        let fonts = fonts.into_iter().chain(android_fonts());
 
         #[allow(unused_mut)]
         let mut raw = cosmic_text::FontSystem::new_with_fonts(fonts);
@@ -210,6 +196,99 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
             version: Version::default(),
         })
     })
+}
+
+/// Returns the system fonts of Android, without the color emoji fonts that
+/// iced can't draw.
+///
+/// Android 13+ ships Noto Color Emoji as a COLRv1 font, and Android 15+ has
+/// no other. It would claim emoji and symbols and draw nothing. With the
+/// `android-emoji` feature, a bundled COLRv0 font takes its place.
+#[cfg(target_os = "android")]
+fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
+    let mut has_emoji = false;
+
+    let fonts: Vec<_> = ["/system/fonts", "/product/fonts"]
+        .into_iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let extension = path.extension()?.to_str()?;
+
+            if !["ttf", "otf", "ttc", "otc"]
+                .iter()
+                .any(|font| extension.eq_ignore_ascii_case(font))
+            {
+                return None;
+            }
+
+            if path.file_name()?.to_str()?.contains("Emoji") {
+                let mut file = std::fs::File::open(&path).ok()?;
+
+                if !is_drawable_emoji(&mut file).unwrap_or(false) {
+                    log::info!("Skipping emoji font {}", path.display());
+                    return None;
+                }
+
+                has_emoji = true;
+            }
+
+            Some(cosmic_text::fontdb::Source::File(path))
+        })
+        .collect();
+
+    // Before the symbol fonts, which have some emoji in black and white
+    #[cfg(feature = "android-emoji")]
+    if !has_emoji {
+        log::info!("Using the bundled Twemoji font for emoji");
+
+        return std::iter::once(cosmic_text::fontdb::Source::Binary(Arc::new(TWEMOJI)))
+            .chain(fonts)
+            .collect();
+    }
+
+    let _ = has_emoji;
+
+    fonts
+}
+
+/// Mozilla's Twemoji font, with COLRv0 layers. Font Apache-2.0 by Mozilla,
+/// art CC-BY 4.0 by Twitter; see `fonts/LICENSE-Twemoji.md`.
+#[cfg(any(all(target_os = "android", feature = "android-emoji"), test))]
+const TWEMOJI: &[u8] = include_bytes!("../fonts/Twemoji.Mozilla.ttf");
+
+/// Whether a font has color glyphs that iced can draw: bitmaps (`CBDT`,
+/// `sbix`) or COLRv0 layers.
+#[cfg(any(target_os = "android", test))]
+fn is_drawable_emoji(font: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<bool> {
+    use std::io::SeekFrom;
+
+    let mut header = [0; 12];
+    font.read_exact(&mut header)?;
+
+    let tables = u16::from_be_bytes([header[4], header[5]]);
+
+    let mut directory = vec![0; usize::from(tables) * 16];
+    font.read_exact(&mut directory)?;
+
+    for record in directory.as_chunks::<16>().0 {
+        match &record[..4] {
+            b"CBDT" | b"sbix" => return Ok(true),
+            b"COLR" => {
+                let offset = u32::from_be_bytes([record[8], record[9], record[10], record[11]]);
+
+                let mut version = [0; 2];
+                let _ = font.seek(SeekFrom::Start(u64::from(offset)))?;
+                font.read_exact(&mut version)?;
+
+                return Ok(version == [0, 0]);
+            }
+            _ => {}
+        }
+    }
+
+    Ok(false)
 }
 
 /// Returns the font files of the available fonts of CoreText.
@@ -564,4 +643,40 @@ pub fn regions(
 pub trait Renderer {
     /// Draws the given [`Raw`] text.
     fn fill_raw(&mut self, raw: Raw);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::io::Cursor;
+
+    /// A font with a single table of the given tag, holding `data`.
+    fn font(tag: [u8; 4], data: &[u8]) -> Cursor<Vec<u8>> {
+        let mut font = vec![0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+        font.extend_from_slice(&tag);
+        font.extend_from_slice(&[0; 4]);
+        font.extend_from_slice(&28u32.to_be_bytes());
+        font.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        font.extend_from_slice(data);
+
+        Cursor::new(font)
+    }
+
+    #[test]
+    fn colr_v0_and_bitmaps_are_drawable() {
+        assert!(is_drawable_emoji(&mut Cursor::new(TWEMOJI)).unwrap());
+        assert!(is_drawable_emoji(&mut font(*b"CBDT", &[0, 3])).unwrap());
+        assert!(is_drawable_emoji(&mut font(*b"COLR", &[0, 0])).unwrap());
+    }
+
+    #[test]
+    fn colr_v1_and_outlines_are_not() {
+        assert!(!is_drawable_emoji(&mut font(*b"COLR", &[0, 1])).unwrap());
+        assert!(!is_drawable_emoji(&mut font(*b"glyf", &[0, 0])).unwrap());
+        assert!(
+            is_drawable_emoji(&mut Cursor::new(include_bytes!("../fonts/Iced-Icons.ttf")))
+                .is_ok_and(|drawable| !drawable)
+        );
+    }
 }

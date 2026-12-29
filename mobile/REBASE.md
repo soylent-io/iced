@@ -66,10 +66,12 @@ Touch support is not cfg-gated, so these new files build everywhere:
 
 | File | Hook |
 |---|---|
-| `Cargo.toml` | `mobile/demo` workspace member; the objc2 crates and `block2` for iOS; `winit` from soylent-io/winit (see "winit fork"). |
+| `Cargo.toml` | `android-emoji` feature; `mobile/demo` workspace member; the objc2 crates and `block2` for iOS; `winit` from soylent-io/winit (see "winit fork"). |
 | `src/lib.rs` | The x11/wayland `compile_error!` excludes android and ios; the `android` module and `android_main!`. |
 | `src/error.rs`, `winit/src/error.rs` | `Error::MissingAndroidApp`. |
-| `renderer/Cargo.toml` | `iced_vello_cpu` is a target-specific dependency, absent on android and ios. |
+| `renderer/Cargo.toml` | `iced_vello_cpu` is a target-specific dependency, absent on android and ios. `android-emoji` feature. |
+| `graphics/Cargo.toml`, `graphics/fonts/Twemoji.Mozilla.ttf` | `android-emoji` feature and its font (with `LICENSE-Twemoji.md`). |
+| `graphics/src/text.rs` | System fonts on Android (`android_fonts`, without emoji fonts iced can't draw, plus Twemoji with `android-emoji`) and iOS (`ios_system_fonts`); family defaults for both. |
 | `renderer/src/lib.rs` | Renderer selection requires `vello-cpu` *and* a non-mobile target. Convert any new upstream `feature = "vello-cpu"` check the same way. |
 | `renderer/src/fallback.rs` | `Compositor::is_lost` forwarding, as in `upstream/wgpu-device-loss` (take upstream's once merged). |
 | `graphics/src/compositor.rs` | `Compositor::is_lost`, `false` by default, as in `upstream/wgpu-device-loss` (take upstream's once merged). |

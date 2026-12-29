@@ -23,6 +23,7 @@ image = ["dep:image", "kamadak-exif"]
 svg = []
 web-colors = []
 fira-sans = []
+android-emoji = []
 
 [dependencies]
 iced_core.workspace = true

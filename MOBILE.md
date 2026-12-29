@@ -116,6 +116,7 @@ and its iced fork (branch `android-0.14`), both MIT:
 
 - tooltips on long press
 - the system font scale and, on Android, the display size
+- the bundled emoji font for Android 15+ (`android-emoji`)
 
 ## Upstream PRs
 

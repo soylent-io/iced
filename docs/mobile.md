@@ -254,6 +254,28 @@ results below.
 - [ ] `todos`, focus the field, then press Back: only the keyboard closes and
       the field loses focus; the next Back leaves the app.
 
+### Emoji
+
+iced draws bitmap (CBDT) and COLRv0 color fonts, but not COLRv1. Android 13
+and 14 have a bitmap emoji font beside the COLRv1 one; Android 15+ ships its
+emoji only as COLRv1. iced skips emoji fonts it can't draw, which would
+claim emoji and symbols and draw nothing.
+
+The `android-emoji` feature bundles Mozilla's
+[Twemoji](https://github.com/mozilla/twemoji-colr) font (COLRv0, 1.5 MB)
+and loads it only when the system has no emoji font iced can draw:
+
+```toml
+iced = { ..., features = ["android-emoji"] }
+```
+
+The font is Apache-2.0; its art is CC-BY 4.0 and requires credit. An app
+with the feature must show "Twemoji by Twitter, CC-BY 4.0" with a link to
+the license (https://creativecommons.org/licenses/by/4.0/), e.g. on an About
+screen. See `graphics/fonts/LICENSE-Twemoji.md`. Without it, emoji on
+Android 15+ show in black and white where the symbol fonts have them, and as
+boxes elsewhere.
+
 ### Known limitations
 
 - `tour` shows no image, as on iOS.

@@ -591,6 +591,8 @@ async fn run_instance<P>(
 
     log::info!("System theme: {system_theme:?}");
 
+    renderer_settings.text_size = platform::text_size(renderer_settings.text_size);
+
     #[cfg(any(target_os = "android", iced_check_android))]
     runtime.run(
         platform::android::wakes()
@@ -757,7 +759,7 @@ async fn run_instance<P>(
                     core::Event::Window(window::Event::Opened {
                         position: window.position(),
                         size: window.state.logical_size(),
-                        scale_factor: window.raw.scale_factor() as f32,
+                        scale_factor: platform::scale_factor(&window.raw) as f32,
                     }),
                 ));
 
@@ -1282,6 +1284,30 @@ async fn run_instance<P>(
                             actions = 0;
                         }
 
+                        if let Some(text_size) = platform::text_size_changed() {
+                            run_action(
+                                Action::Font(font::Action::SetDefaults {
+                                    font: renderer_settings.font,
+                                    text_size,
+                                }),
+                                &program,
+                                &proxy,
+                                &mut runtime,
+                                &mut compositor,
+                                &mut events,
+                                &mut messages,
+                                &mut clipboard,
+                                &mut control_sender,
+                                &mut user_interfaces,
+                                &mut window_manager,
+                                &mut ui_caches,
+                                &mut is_window_opening,
+                                &mut system_theme,
+                                &mut renderer_settings,
+                                &mut backend_settings,
+                            );
+                        }
+
                         // The window whose keyboard the user dismissed
                         #[cfg(any(target_os = "android", iced_check_android))]
                         let dismissed = platform::android::drain(&mut events).and_then(
@@ -1790,7 +1816,7 @@ fn run_action<'a, P, C>(
             }
             window::Action::GetScaleFactor(id, channel) => {
                 if let Some(window) = window_manager.get_mut(id) {
-                    let scale_factor = window.raw.scale_factor();
+                    let scale_factor = platform::scale_factor(&window.raw);
 
                     let _ = channel.send(scale_factor as f32);
                 }
@@ -1994,7 +2020,7 @@ fn run_action<'a, P, C>(
             }
             font::Action::SetDefaults { font, text_size } => {
                 renderer_settings.font = font;
-                renderer_settings.text_size = text_size;
+                renderer_settings.text_size = platform::text_size(text_size);
 
                 let Some(compositor) = compositor else {
                     return;

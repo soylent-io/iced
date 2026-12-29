@@ -40,6 +40,9 @@ pub(crate) fn resumed(
     android::resumed(_event_loop);
 
     #[cfg(target_os = "ios")]
+    ios::observe_text_scale();
+
+    #[cfg(target_os = "ios")]
     return ios::resumed();
 
     #[cfg(not(target_os = "ios"))]
@@ -68,6 +71,86 @@ pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::Physic
     } else {
         window.inner_size()
     }
+}
+
+/// The scale factor of a window.
+///
+/// On Android, winit keeps the density the activity started with, so it
+/// misses a change of the display size.
+pub(crate) fn scale_factor(window: &winit::window::Window) -> f64 {
+    #[cfg(target_os = "android")]
+    if let Some(scale_factor) = android::scale_factor() {
+        return scale_factor;
+    }
+
+    window.scale_factor()
+}
+
+/// The scale factor of a window after winit reported `scale_factor` for it.
+///
+/// On Android, winit reports configuration changes this way.
+pub(crate) fn rescaled(scale_factor: f64) -> f64 {
+    #[cfg(target_os = "android")]
+    {
+        android::read_configuration();
+
+        android::scale_factor().unwrap_or(scale_factor)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    scale_factor
+}
+
+/// The text size of the system, relative to its default, and the default
+/// text size of the application.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+static TEXT_SIZE: std::sync::Mutex<(f32, crate::core::Pixels)> =
+    std::sync::Mutex::new((1.0, crate::core::Pixels(16.0)));
+
+/// Scales the default text size of the application by the text size of the
+/// system, on mobile.
+pub(crate) fn text_size(text_size: crate::core::Pixels) -> crate::core::Pixels {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let mut current = TEXT_SIZE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        current.1 = text_size;
+
+        text_size * current.0
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    text_size
+}
+
+/// The default text size of the application, if the text size of the system
+/// changed since the last call: it goes through [`text_size`] again.
+pub(crate) fn text_size_changed() -> Option<crate::core::Pixels> {
+    #[cfg(target_os = "android")]
+    let scale = android::take_text_scale()?;
+
+    #[cfg(target_os = "ios")]
+    let scale = ios::take_text_scale()?;
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let mut current = TEXT_SIZE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if current.0 == scale {
+            return None;
+        }
+
+        current.0 = scale;
+
+        Some(current.1)
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    None
 }
 
 /// Whether the root content of a window is laid out inside its safe area.

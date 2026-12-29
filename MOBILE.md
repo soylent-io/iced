@@ -30,7 +30,8 @@ this fork carries it.
   mobile IME.
 - **Safe area.** Applications get safe-area and keyboard insets; the focused
   field stays visible above the keyboard.
-- **Platform services.** Clipboard, system fonts and system light/dark theme.
+- **Platform services.** Clipboard, system fonts, system light/dark theme and
+  system text size.
 - **Cheap to carry.** Mobile code is additive and cfg-gated in new files;
   shared files get small hooks. Desktop and web behaviour don't change, and
   `mobile` rebases onto upstream master regularly.
@@ -114,6 +115,7 @@ Some mobile features follow [Santuzius/iced_android](https://github.com/Santuziu
 and its iced fork (branch `android-0.14`), both MIT:
 
 - tooltips on long press
+- the system font scale and, on Android, the display size
 
 ## Upstream PRs
 

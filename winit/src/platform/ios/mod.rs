@@ -4,12 +4,16 @@ mod insets;
 #[cfg(target_os = "ios")]
 mod services;
 #[cfg(target_os = "ios")]
+mod text_scale;
+#[cfg(target_os = "ios")]
 mod theme;
 
 #[cfg(target_os = "ios")]
 pub use insets::*;
 #[cfg(target_os = "ios")]
 pub use services::*;
+#[cfg(target_os = "ios")]
+pub use text_scale::*;
 #[cfg(target_os = "ios")]
 pub use theme::*;
 

@@ -186,6 +186,19 @@ public final class IcedHelper {
         activity.runOnUiThread(activity::onBackPressed);
     }
 
+    /** The font scale of the current configuration. */
+    public float fontScale() {
+        return activity.getResources().getConfiguration().fontScale;
+    }
+
+    /**
+     * The density of the current configuration, which follows the display
+     * size setting.
+     */
+    public int densityDpi() {
+        return activity.getResources().getConfiguration().densityDpi;
+    }
+
     /** Reports the insets to iced when they changed. */
     void reportInsets(WindowInsets insets) {
         int[] next;

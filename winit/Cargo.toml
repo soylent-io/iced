@@ -71,6 +71,7 @@ objc2-ui-kit.features = [
     "NSText",
     "UIApplication",
     "UICommand",
+    "UIContentSizeCategory",
     "UIEvent",
     "UIGeometry",
     "UIInterface",

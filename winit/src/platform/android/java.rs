@@ -283,6 +283,21 @@ pub fn set_clipboard_text(text: &str) -> Option<()> {
     })
 }
 
+/// Calls `IcedHelper.fontScale` and `IcedHelper.densityDpi`.
+pub fn configuration() -> Option<(f32, i32)> {
+    with(|env, helper| {
+        let font_scale = env
+            .call_method(helper, jni_str!("fontScale"), jni_sig!("()F"), &[])?
+            .f()?;
+
+        let density = env
+            .call_method(helper, jni_str!("densityDpi"), jni_sig!("()I"), &[])?
+            .i()?;
+
+        Ok((font_scale, density))
+    })
+}
+
 /// Calls `IcedHelper.back`.
 pub fn back() {
     let _ = with(|env, helper| {

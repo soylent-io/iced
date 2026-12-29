@@ -8,6 +8,18 @@ application is the app's entry point. Android needs one line, the
 Vulkan or OpenGL ES on Android), presents a single full-screen window, and
 keeps the application running across backgrounding.
 
+## Text size
+
+Text without its own size follows the text size of the system: Dynamic Type
+on iOS and the font size on Android, also when it changes while the app
+runs. iced scales the default text size (`Settings::text_size` or
+`font::set_defaults`), so widgets that size themselves by their text grow
+with it. Text with an explicit `size` keeps it; an application that wants
+it to follow too scales it itself.
+
+On Android, the display size setting changes the scale factor, as a display
+change does on desktop.
+
 ## iOS
 
 ### Prerequisites

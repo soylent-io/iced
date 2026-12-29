@@ -65,7 +65,7 @@ where
             Viewport::with_physical_size(
                 Size::new(physical_size.width, physical_size.height),
                 renderer::Scale {
-                    window: window.scale_factor() as f32,
+                    window: crate::platform::scale_factor(window) as f32,
                     application: scale_factor,
                 },
             )
@@ -161,7 +161,7 @@ where
                 self.viewport = Viewport::with_physical_size(
                     size,
                     renderer::Scale {
-                        window: window.scale_factor() as f32,
+                        window: crate::platform::scale_factor(window) as f32,
                         application: self.viewport.scale().application,
                     },
                 );
@@ -176,7 +176,7 @@ where
                 self.viewport = Viewport::with_physical_size(
                     size,
                     renderer::Scale {
-                        window: *new_scale_factor as f32,
+                        window: crate::platform::rescaled(*new_scale_factor) as f32,
                         application: self.viewport.scale().application,
                     },
                 );
@@ -235,7 +235,7 @@ where
             self.viewport = Viewport::with_physical_size(
                 self.viewport.physical_size(),
                 renderer::Scale {
-                    window: window.scale_factor() as f32,
+                    window: crate::platform::scale_factor(window) as f32,
                     application: new_scale_factor,
                 },
             );

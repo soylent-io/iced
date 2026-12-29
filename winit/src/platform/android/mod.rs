@@ -72,6 +72,10 @@ mod shell {
         sent: Option<(InputMethod, u64)>,
         // Whether keys edited the field since the last request.
         typed: bool,
+        // The scale factor of the configuration's density.
+        scale_factor: Option<f64>,
+        // The font scale of the configuration, until `take_text_scale`.
+        text_scale: Option<f32>,
     }
 
     static STATE: Mutex<State> = Mutex::new(State::new());
@@ -93,6 +97,8 @@ mod shell {
                 applied: 0,
                 sent: None,
                 typed: false,
+                scale_factor: None,
+                text_scale: None,
             }
         }
 
@@ -144,6 +150,8 @@ mod shell {
         #[allow(unsafe_code)]
         let is_new = unsafe { java::attach(app.vm_as_ptr(), app.activity_as_ptr()) };
 
+        read_configuration();
+
         if !is_new {
             return;
         }
@@ -159,6 +167,31 @@ mod shell {
         if let Some(theme) = event_loop.system_theme() {
             let _ = java::set_system_bars(theme == winit::window::Theme::Light, None);
         }
+    }
+
+    /// Reads the density and font scale of the activity's configuration.
+    ///
+    /// winit reads the density from the configuration the activity started
+    /// with, which misses later changes of the display size.
+    pub fn read_configuration() {
+        let Some((font_scale, density)) = java::configuration() else {
+            return;
+        };
+
+        let mut state = state();
+
+        state.scale_factor = (density > 0).then(|| f64::from(density) / 160.0);
+        state.text_scale = Some(font_scale);
+    }
+
+    /// The scale factor of the current density, if known.
+    pub fn scale_factor() -> Option<f64> {
+        state().scale_factor
+    }
+
+    /// The font scale read last, if not taken yet.
+    pub fn take_text_scale() -> Option<f32> {
+        state().text_scale.take()
     }
 
     /// Forgets the activity once the event loop has ended: a recreated

@@ -181,7 +181,7 @@ where
         match (event, &*state) {
             (
                 Event::Touch(touch::Event::FingerPressed { id, .. }),
-                State::Idle | State::Hovered { .. },
+                State::Idle | State::Hovered { .. } | State::Touched,
             ) => {
                 if let Some(origin) = cursor.position_over(layout.bounds()) {
                     let at = Instant::now();
@@ -192,6 +192,8 @@ where
                         origin,
                     };
                     shell.request_redraw_at(at + touch::LONG_PRESS);
+                } else {
+                    *state = State::Touched;
                 }
             }
             (
@@ -202,7 +204,7 @@ where
                     .position()
                     .is_none_or(|position| position.distance(*origin) > touch::TAP_SLOP) =>
             {
-                *state = State::Idle;
+                *state = State::Touched;
             }
             (
                 Event::Touch(
@@ -212,7 +214,7 @@ where
                 _,
             ) if state.finger() == Some(*id) => {
                 let was_open = matches!(state, State::Open { .. });
-                *state = State::Idle;
+                *state = State::Touched;
 
                 if was_open {
                     shell.invalidate_overlay();
@@ -254,11 +256,20 @@ where
                     shell.request_redraw_at(at + touch::LONG_PRESS);
                 }
             }
+            (Event::Touch(_), State::Idle | State::Hovered { .. }) => {
+                *state = State::Touched;
+            }
             _ => {}
         }
 
+        if let Event::Mouse(_) = event
+            && let State::Touched = state
+        {
+            *state = State::Idle;
+        }
+
         if let Event::Mouse(_) | Event::Window(window::Event::RedrawRequested(_)) = event
-            && state.finger().is_none()
+            && !state.is_touch()
         {
             let now = Instant::now();
             let cursor_position = cursor.position_over(layout.bounds());
@@ -322,7 +333,7 @@ where
                 // A finger drives the tooltip
                 (State::Open { .. }, Some(_))
                 | (&State::Idle, None)
-                | (State::Pressed { .. }, _) => {}
+                | (State::Pressed { .. } | State::Touched, _) => {}
             }
         }
 
@@ -499,6 +510,9 @@ enum State {
         at: Instant,
         origin: Point,
     },
+    /// Touch was last: the cursor is a finger, not a hover, until the mouse
+    /// moves.
+    Touched,
 }
 
 impl State {
@@ -507,8 +521,12 @@ impl State {
         match self {
             Self::Pressed { finger, .. } => Some(*finger),
             Self::Open { finger, .. } => *finger,
-            Self::Idle | Self::Hovered { .. } => None,
+            Self::Idle | Self::Hovered { .. } | Self::Touched => None,
         }
+    }
+
+    fn is_touch(&self) -> bool {
+        matches!(self, Self::Touched) || self.finger().is_some()
     }
 }
 

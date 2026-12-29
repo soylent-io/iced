@@ -1399,6 +1399,8 @@ enum Interaction {
     TouchScrolling {
         id: touch::Finger,
         position: Point,
+        /// Whether the content lost the finger
+        is_lost: bool,
     },
     AutoScrolling {
         origin: Point,
@@ -3324,6 +3326,7 @@ impl State {
                 self.interaction = Interaction::TouchScrolling {
                     id: pending,
                     position: origin,
+                    is_lost: true,
                 };
                 update.cancel_touch = Some((pending, position));
             }
@@ -3430,12 +3433,17 @@ impl State {
                         }
 
                         self.trail.start(position, now());
-                        self.interaction = Interaction::TouchScrolling { id: *id, position };
+                        self.interaction = Interaction::TouchScrolling {
+                            id: *id,
+                            position,
+                            is_lost: false,
+                        };
                     }
                     touch::Event::FingerMoved { id: moved, .. } => {
                         let Interaction::TouchScrolling {
                             id,
                             position: scroll_box_touched_at,
+                            is_lost,
                         } = self.interaction
                         else {
                             return update;
@@ -3460,15 +3468,26 @@ impl State {
 
                         self.scroll(direction.align(delta), bounds, content);
 
-                        if let Interaction::TouchScrolling { position, .. } = &mut self.interaction
-                        {
-                            *position = cursor_position;
-                        }
-
                         self.source = Some(Source::Touch);
 
-                        if let Some(notification) = self.notify_scroll(bounds, content) {
-                            update.scroll = Some(notification);
+                        let notification = self.notify_scroll(bounds, content);
+
+                        // The content moves under the finger: it loses the
+                        // finger, as it would to a captured press
+                        let lose = !is_lost && notification.is_some();
+
+                        if lose {
+                            update.cancel_touch = Some((id, cursor_position));
+                        }
+
+                        update.scroll = notification;
+
+                        if let Interaction::TouchScrolling {
+                            position, is_lost, ..
+                        } = &mut self.interaction
+                        {
+                            *position = cursor_position;
+                            *is_lost |= lose;
                         }
                     }
                     _ => {}

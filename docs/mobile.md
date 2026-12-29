@@ -114,11 +114,11 @@ in its `Info.plist`, as the demo's `mobile/ios/project.yml` does:
   its own (URLs through `scene:openURLContexts:`, user activities) names
   its `UIWindowSceneDelegate` class in `UISceneDelegateClassName`, next to
   `UISceneConfigurationName`.
-- One scene: keep `UIApplicationSupportsMultipleScenes` false.
-- With the iOS 26 SDK the manifest is optional. Without it, the app uses the
-  app-delegate life cycle, and iOS 26 logs "`UIScene` lifecycle will soon be
-  required". Scenes exist since iOS 13, so the deployment target of iOS 15
-  is unaffected.
+- iced shows one window, so `UIApplicationSupportsMultipleScenes` stays
+  false.
+- The manifest is optional with the iOS 26 SDK, which only logs "`UIScene`
+  lifecycle will soon be required" without it. Scenes need iOS 13, so the
+  deployment target of iOS 15 is unaffected.
 
 ### Lifecycle
 

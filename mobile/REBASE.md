@@ -114,8 +114,8 @@ Drop each one once upstream has its own fix.
 
 `winit` comes from the `mobile` branch of soylent-io/winit, pinned by `rev`
 in `Cargo.toml`. The branch is iced-rs/winit `2026-10-02` (`48116469`, the
-rev upstream iced pins) plus Android commits and one iOS commit. Desktop
-builds the same code as upstream.
+rev upstream iced pins) plus Android and iOS commits. Desktop builds the
+same code as upstream.
 
 - The event loop ends on `MainEvent::Destroy` and a new one can be built
   once it is dropped. Without it, a destroyed activity hangs in `onDestroy`
@@ -135,9 +135,8 @@ builds the same code as upstream.
   last frame time, so slow frames and CPU starvation still drain a burst.
 - On iOS, with a `UIApplicationSceneManifest` in `Info.plist`, windows are
   created in the connected window scene, and windows without one join the
-  next scene that connects. The iOS 27 SDK requires the scene life cycle.
-  Same design as winit PR #4888 (observes scene notifications, no
-  delegate).
+  next scene that connects. Same design as winit PR #4888 (observes scene
+  notifications, no delegate).
 
 When upstream iced moves to a new iced-rs/winit rev:
 

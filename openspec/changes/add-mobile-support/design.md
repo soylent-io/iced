@@ -363,8 +363,7 @@ iOS:
   `cargo build --target aarch64-apple-ios[-sim] --bin demo --features <example>`
   and copies the binary into the bundle, like Slint's
   `build_for_ios_with_cargo.bash`.
-- `Info.plist` gets a UIScene manifest if task 2.3 finds the SDK requires
-  it.
+- `Info.plist` has a UIScene manifest, which the iOS 27 SDK requires.
 
 Tooling choice:
 
@@ -438,9 +437,9 @@ GPU-drawn widgets on mobile.
   - Mitigation: D9's limits fallback.
   - Mitigation: test on at least one physical Android device per phase
     once one is available.
-- **iOS 27 scene requirement.** If winit 0.30 doesn't support UIScene, our
-  fork carries a scene delegate. Slint ships one, and winit PR #4888 is a
-  reference.
+- **iOS 27 scene requirement.** winit 0.30 doesn't support UIScene, so our
+  fork does, as winit PR #4888 does: it observes the scene notifications
+  and needs no scene delegate.
 - **The build-time `d8` dependency** makes Android builds need the SDK
   build-tools. That's acceptable, because Android packaging needs the SDK
   anyway. `build.rs` fails with a clear message naming `ANDROID_HOME`.

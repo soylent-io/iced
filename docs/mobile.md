@@ -113,7 +113,8 @@ in its `Info.plist`, as the demo's `mobile/ios/project.yml` does:
   puts its window in the app's scene. An app that wants scene callbacks of
   its own (URLs through `scene:openURLContexts:`, user activities) names
   its `UIWindowSceneDelegate` class in `UISceneDelegateClassName`, next to
-  `UISceneConfigurationName`.
+  `UISceneConfigurationName`. That delegate must not create or show a window
+  of its own, as Xcode's template does: it would cover iced's.
 - iced shows one window, so `UIApplicationSupportsMultipleScenes` stays
   false.
 - The manifest is optional with the iOS 26 SDK, which only logs "`UIScene`

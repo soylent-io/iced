@@ -5,7 +5,7 @@ use iced_widget::core::widget::Id;
 use iced_widget::core::{Event, Length, Point, Rectangle, Theme, Vector, Widget, window};
 use iced_widget::text_editor::{self, Content};
 use iced_widget::{
-    Renderer, button, checkbox, column, mouse_area, scrollable, space, text_input, toggler,
+    Renderer, button, checkbox, column, mouse_area, scrollable, space, text_input, toggler, tooltip,
 };
 
 use std::cell::Cell;
@@ -436,4 +436,64 @@ fn swipe_flings_and_a_tap_stops_it() {
         None
     );
     assert_eq!(simulator.into_messages().count(), 0, "no press");
+}
+
+fn with_tooltip() -> Simulator<'static, (), Theme, Renderer> {
+    simulate(column![
+        space().height(100),
+        iced_widget::container(tooltip(button("Press").on_press(()), "Tip")).id("button"),
+    ])
+}
+
+#[test]
+fn long_press_shows_tooltip_until_lift_without_pressing() {
+    let mut simulator = with_tooltip();
+    let center = bounds(&mut simulator, "button").center();
+
+    let _ = simulator.press_finger(center);
+    simulator.draw(&Theme::Light);
+
+    assert!(
+        simulator.find("Tip").is_err(),
+        "no tooltip before the long press"
+    );
+
+    redraw_after(&mut simulator, Duration::from_secs(1));
+
+    assert!(
+        simulator.find("Tip").is_ok(),
+        "long press shows the tooltip"
+    );
+
+    let _ = simulator.lift_finger();
+    simulator.draw(&Theme::Light);
+
+    assert!(simulator.find("Tip").is_err(), "lift hides the tooltip");
+    assert_eq!(simulator.into_messages().count(), 0, "no press");
+}
+
+#[test]
+fn tap_presses_without_tooltip() {
+    let mut simulator = with_tooltip();
+    let center = bounds(&mut simulator, "button").center();
+
+    let _ = simulator.press_finger(center);
+    simulator.draw(&Theme::Light);
+    let _ = simulator.lift_finger();
+    simulator.draw(&Theme::Light);
+
+    assert!(simulator.find("Tip").is_err());
+    assert_eq!(simulator.into_messages().count(), 1);
+}
+
+#[test]
+fn drag_cancels_tooltip_long_press() {
+    let mut simulator = with_tooltip();
+    let center = bounds(&mut simulator, "button").center();
+
+    let _ = simulator.press_finger(center);
+    let _ = simulator.move_finger(center + Vector::new(30.0, 0.0));
+    redraw_after(&mut simulator, Duration::from_secs(1));
+
+    assert!(simulator.find("Tip").is_err());
 }

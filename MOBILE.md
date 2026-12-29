@@ -22,7 +22,8 @@ this fork carries it.
   the same process. On Android, Back leaves the app unless a widget or a
   `back_handler` uses it.
 - **Touch first.** Tap to focus, caret placement, long-press selection with
-  cut/copy/paste, hover cleared when a finger lifts, inertial scrolling.
+  cut/copy/paste, hover cleared when a finger lifts, inertial scrolling,
+  tooltips on long press.
 - **Real text input.** The soft keyboard follows field focus. IME
   composition, surrounding text and input purpose (password, number, ...)
   work on both platforms, through a layer beside winit until winit gains
@@ -106,6 +107,13 @@ are upstream PRs (see below); the fork drops each one once it merges.
 | Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
 | Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream: fixes [#3540](https://github.com/iced-rs/iced/issues/3540) (X11 and Wayland lose the system theme); PR queued |
 | Packaging, demo, CI, docs | `mobile/`, `.github/workflows/mobile.yml`, `docs/mobile.md` | ~600, new files | stays in the fork |
+
+## Credits
+
+Some mobile features follow [Santuzius/iced_android](https://github.com/Santuzius/iced_android)
+and its iced fork (branch `android-0.14`), both MIT:
+
+- tooltips on long press
 
 ## Upstream PRs
 

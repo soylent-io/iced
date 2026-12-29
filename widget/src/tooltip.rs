@@ -1,4 +1,5 @@
-//! Tooltips display a hint of information over some element when hovered.
+//! Tooltips display a hint of information over some element when hovered,
+//! or while a finger rests on it.
 //!
 //! By default, the tooltip is displayed immediately, however, this can be adjusted
 //! with [`Tooltip::delay`].
@@ -30,6 +31,7 @@ use crate::core::overlay;
 use crate::core::renderer;
 use crate::core::text;
 use crate::core::time::{Duration, Instant};
+use crate::core::touch;
 use crate::core::widget::{self, Widget};
 use crate::core::window;
 use crate::core::{Element, Event, Length, Pixels, Point, Rectangle, Shell, Size, Vector};
@@ -172,7 +174,99 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let Event::Mouse(_) | Event::Window(window::Event::RedrawRequested(_)) = event {
+        let state = tree.state.downcast_mut::<State>();
+
+        // Touch has no hover: a long press opens the tooltip until the
+        // finger lifts
+        match (event, &*state) {
+            (
+                Event::Touch(touch::Event::FingerPressed { id, .. }),
+                State::Idle | State::Hovered { .. },
+            ) => {
+                if let Some(origin) = cursor.position_over(layout.bounds()) {
+                    let at = Instant::now();
+
+                    *state = State::Pressed {
+                        finger: *id,
+                        at,
+                        origin,
+                    };
+                    shell.request_redraw_at(at + touch::LONG_PRESS);
+                }
+            }
+            (
+                Event::Touch(touch::Event::FingerMoved { id, .. }),
+                State::Pressed { finger, origin, .. },
+            ) if id == finger
+                && cursor
+                    .position()
+                    .is_none_or(|position| position.distance(*origin) > touch::TAP_SLOP) =>
+            {
+                *state = State::Idle;
+            }
+            (
+                Event::Touch(
+                    touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+                ),
+                State::Pressed { finger, .. },
+            ) if id == finger => {
+                *state = State::Idle;
+            }
+            (
+                Event::Touch(
+                    touch::Event::FingerLifted { id, position }
+                    | touch::Event::FingerLost { id, position },
+                ),
+                State::Open {
+                    finger: Some(finger),
+                    ..
+                },
+            ) if id == finger => {
+                *state = State::Idle;
+                shell.invalidate_overlay();
+                shell.request_redraw();
+
+                // The long press was for the tooltip: the content loses the
+                // finger instead of seeing it lift
+                if let Event::Touch(touch::Event::FingerLifted { .. }) = event {
+                    self.content.update(
+                        &mut tree.children[0],
+                        &Event::Touch(touch::Event::FingerLost {
+                            id: *id,
+                            position: *position,
+                        }),
+                        layout,
+                        cursor,
+                        renderer,
+                        shell,
+                        viewport,
+                    );
+
+                    shell.capture_event();
+                    return;
+                }
+            }
+            (
+                Event::Window(window::Event::RedrawRequested(now)),
+                &State::Pressed { finger, at, origin },
+            ) => {
+                if *now >= at + touch::LONG_PRESS {
+                    *state = State::Open {
+                        cursor_position: origin,
+                        needs_relayout: true,
+                        finger: Some(finger),
+                    };
+                    shell.invalidate_overlay();
+                } else {
+                    shell.request_redraw_at(at + touch::LONG_PRESS);
+                }
+            }
+            _ => {}
+        }
+
+        if let Event::Mouse(_) | Event::Window(window::Event::RedrawRequested(_)) = event
+            && !state.is_touch()
+        {
             let state = tree.state.downcast_mut::<State>();
             let now = Instant::now();
             let cursor_position = cursor.position_over(layout.bounds());
@@ -183,6 +277,7 @@ where
                         *state = State::Open {
                             cursor_position,
                             needs_relayout: true,
+                            finger: None,
                         };
                         shell.invalidate_overlay();
                     } else {
@@ -201,6 +296,7 @@ where
                     *state = State::Open {
                         cursor_position,
                         needs_relayout: true,
+                        finger: None,
                     };
                     shell.invalidate_overlay();
                 }
@@ -231,7 +327,9 @@ where
                         shell.request_redraw();
                     }
                 }
-                (State::Open { .. }, Some(_)) | (&State::Idle, None) => (),
+                (State::Open { .. }, Some(_))
+                | (&State::Idle, None)
+                | (State::Pressed { .. }, _) => (),
             }
         }
 
@@ -399,7 +497,29 @@ enum State {
     Open {
         cursor_position: Point,
         needs_relayout: bool,
+        /// The finger whose long press opened the tooltip.
+        finger: Option<touch::Finger>,
     },
+    /// A finger rests on the content, until [`touch::LONG_PRESS`].
+    Pressed {
+        finger: touch::Finger,
+        at: Instant,
+        origin: Point,
+    },
+}
+
+impl State {
+    /// Whether a finger drives the tooltip, not the mouse.
+    fn is_touch(&self) -> bool {
+        matches!(
+            self,
+            Self::Pressed { .. }
+                | Self::Open {
+                    finger: Some(_),
+                    ..
+                }
+        )
+    }
 }
 
 struct Overlay<'b, V> {

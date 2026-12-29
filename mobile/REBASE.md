@@ -92,6 +92,7 @@ Touch support is not cfg-gated, so these new files build everywhere:
 | `widget/src/checkbox.rs`, `widget/src/toggler.rs` | `State` holds the paragraph and a `Tap`; presses go through `Tap::press`. |
 | `widget/src/pick_list.rs`, `widget/src/overlay/menu.rs`, `widget/src/mouse_area.rs` | A `Tap` makes touch fire on lift. In `pick_list.rs`, Escape and BrowserBack close an open list, as in branch `pick-list-escape` (take upstream's once merged). |
 | `widget/src/scrollable.rs` | `Interaction::TouchPending`: a press the content captured scrolls past `TAP_SLOP` and the content gets `FingerLost`. Fling: `Trail`, `Fling` and the `FLING_*` constants; a touch on a fling stops it; `now()` with a test clock (`scrollable/tests.rs`). `State::direction`, set in `operate`, and `translate_to`. |
+| `widget/src/tooltip.rs` | `State::Pressed` and `Open::finger`: a long press opens the tooltip until the finger lifts; the content then gets `FingerLost` instead of the lift. |
 | `core/src/widget/operation/scrollable.rs` | `Scrollable::translate_to`. |
 | `widget/src/lib.rs`, `widget/src/overlay.rs` | `tap`, `edit_menu` and `back_handler` modules. |
 | `widget/src/helpers.rs` | `back_handler`. |

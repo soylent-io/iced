@@ -500,9 +500,8 @@ fn drag_cancels_tooltip_long_press() {
     assert!(simulator.find("Tip").is_err());
 }
 
-#[test]
-fn swipe_over_tooltip_in_scrollable_does_not_show_it() {
-    let mut simulator = simulate::<()>(
+fn tooltip_in_scrollable() -> Simulator<'static, (), Theme, Renderer> {
+    simulate(
         scrollable(column![
             space().height(100),
             iced_widget::container(tooltip("Content", "Tip")).id("content"),
@@ -510,7 +509,29 @@ fn swipe_over_tooltip_in_scrollable_does_not_show_it() {
         ])
         .width(Length::Fill)
         .height(300),
-    );
+    )
+}
+
+#[test]
+fn long_press_with_jitter_in_scrollable_shows_tooltip() {
+    let mut simulator = tooltip_in_scrollable();
+    let center = bounds(&mut simulator, "content").center();
+
+    let _ = simulator.press_finger(center);
+
+    for y in [2.0, -1.0, 3.0] {
+        let _ = simulator.move_finger(center + Vector::new(0.0, y));
+        redraw_after(&mut simulator, Duration::ZERO);
+    }
+
+    redraw_after(&mut simulator, Duration::from_secs(1));
+
+    assert!(simulator.find("Tip").is_ok());
+}
+
+#[test]
+fn swipe_over_tooltip_in_scrollable_does_not_show_it() {
+    let mut simulator = tooltip_in_scrollable();
     let center = bounds(&mut simulator, "content").center();
 
     // Small steps: the content moves with the finger, within the slop

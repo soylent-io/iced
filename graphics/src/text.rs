@@ -266,7 +266,7 @@ fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
 const TWEMOJI: &[u8] = include_bytes!("../fonts/Twemoji.Mozilla.ttf");
 
 /// Whether a font has color glyphs that iced can draw: bitmaps (`CBDT`,
-/// `sbix`) or COLRv0 layers. Of a collection, the first font counts.
+/// `sbix`) or COLRv0 layers. Of a collection, every font must.
 #[cfg(any(target_os = "android", test))]
 fn is_drawable_emoji(font: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<bool> {
     use std::io::SeekFrom;
@@ -274,13 +274,33 @@ fn is_drawable_emoji(font: &mut (impl std::io::Read + std::io::Seek)) -> std::io
     let mut header = [0; 12];
     font.read_exact(&mut header)?;
 
-    if header[..4] == *b"ttcf" {
-        let mut offset = [0; 4];
-        font.read_exact(&mut offset)?;
-
-        let _ = font.seek(SeekFrom::Start(u64::from(u32::from_be_bytes(offset))))?;
-        font.read_exact(&mut header)?;
+    if header[..4] != *b"ttcf" {
+        return is_drawable_face(font, header);
     }
+
+    let count = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+    let mut offsets = vec![0; count as usize * 4];
+    font.read_exact(&mut offsets)?;
+
+    for offset in offsets.as_chunks::<4>().0 {
+        let _ = font.seek(SeekFrom::Start(u64::from(u32::from_be_bytes(*offset))))?;
+        font.read_exact(&mut header)?;
+
+        if !is_drawable_face(font, header)? {
+            return Ok(false);
+        }
+    }
+
+    Ok(count > 0)
+}
+
+/// [`is_drawable_emoji`] for a single font, after its `header`.
+#[cfg(any(target_os = "android", test))]
+fn is_drawable_face(
+    font: &mut (impl std::io::Read + std::io::Seek),
+    header: [u8; 12],
+) -> std::io::Result<bool> {
+    use std::io::SeekFrom;
 
     let tables = u16::from_be_bytes([header[4], header[5]]);
 
@@ -696,13 +716,23 @@ mod tests {
     }
 
     #[test]
-    fn collection_counts_its_first_font() {
-        // `ttcf` 1.0 with one font, at offset 16
-        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10".to_vec();
-        let mut first = font(*b"COLR", &[0, 0]).into_inner();
-        first[20..24].copy_from_slice(&44u32.to_be_bytes());
-        collection.append(&mut first);
+    fn collection_counts_each_font() {
+        // `ttcf` 1.0 with two fonts, at offsets 20 and 50
+        let collection = |second: [u8; 2]| {
+            let mut collection = b"ttcf\0\x01\0\0\0\0\0\x02".to_vec();
+            collection.extend_from_slice(&20u32.to_be_bytes());
+            collection.extend_from_slice(&50u32.to_be_bytes());
 
-        assert!(is_drawable_emoji(&mut Cursor::new(collection)).unwrap());
+            for (start, version) in [(20u32, [0, 0]), (50, second)] {
+                let mut face = font(*b"COLR", &version).into_inner();
+                face[20..24].copy_from_slice(&(start + 28).to_be_bytes());
+                collection.append(&mut face);
+            }
+
+            Cursor::new(collection)
+        };
+
+        assert!(is_drawable_emoji(&mut collection([0, 0])).unwrap());
+        assert!(!is_drawable_emoji(&mut collection([0, 1])).unwrap());
     }
 }

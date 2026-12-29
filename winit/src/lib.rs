@@ -1117,6 +1117,13 @@ async fn run_instance<P>(
                             ..
                         } = state
                         {
+                            // On iOS, `AboutToWait` came before: arm a later redraw
+                            #[cfg(target_os = "ios")]
+                            if let window::RedrawRequest::At(at) = redraw_request {
+                                let _ = control_sender
+                                    .start_send(Control::ChangeFlow(ControlFlow::WaitUntil(at)));
+                            }
+
                             window.request_redraw(redraw_request);
 
                             #[cfg(any(target_os = "android", iced_check_android))]

@@ -239,7 +239,8 @@ fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
                 continue;
             }
 
-            has_emoji = true;
+            // A flags font covers no other emoji
+            has_emoji |= !path.to_string_lossy().contains("Flags");
         }
 
         fonts.push(cosmic_text::fontdb::Source::File(path));
@@ -265,13 +266,21 @@ fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
 const TWEMOJI: &[u8] = include_bytes!("../fonts/Twemoji.Mozilla.ttf");
 
 /// Whether a font has color glyphs that iced can draw: bitmaps (`CBDT`,
-/// `sbix`) or COLRv0 layers.
+/// `sbix`) or COLRv0 layers. Of a collection, the first font counts.
 #[cfg(any(target_os = "android", test))]
 fn is_drawable_emoji(font: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<bool> {
     use std::io::SeekFrom;
 
     let mut header = [0; 12];
     font.read_exact(&mut header)?;
+
+    if header[..4] == *b"ttcf" {
+        let mut offset = [0; 4];
+        font.read_exact(&mut offset)?;
+
+        let _ = font.seek(SeekFrom::Start(u64::from(u32::from_be_bytes(offset))))?;
+        font.read_exact(&mut header)?;
+    }
 
     let tables = u16::from_be_bytes([header[4], header[5]]);
 
@@ -684,5 +693,16 @@ mod tests {
             is_drawable_emoji(&mut Cursor::new(include_bytes!("../fonts/Iced-Icons.ttf")))
                 .is_ok_and(|drawable| !drawable)
         );
+    }
+
+    #[test]
+    fn collection_counts_its_first_font() {
+        // `ttcf` 1.0 with one font, at offset 16
+        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10".to_vec();
+        let mut first = font(*b"COLR", &[0, 0]).into_inner();
+        first[20..24].copy_from_slice(&44u32.to_be_bytes());
+        collection.append(&mut first);
+
+        assert!(is_drawable_emoji(&mut Cursor::new(collection)).unwrap());
     }
 }

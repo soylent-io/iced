@@ -74,16 +74,21 @@ pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::Physic
 }
 
 /// The scale factor of a window.
+pub(crate) fn scale_factor(window: &winit::window::Window) -> f64 {
+    corrected(window.scale_factor())
+}
+
+/// A scale factor reported by winit.
 ///
 /// On Android, winit keeps the density the activity started with, so it
 /// misses a change of the display size.
-pub(crate) fn scale_factor(window: &winit::window::Window) -> f64 {
+pub(crate) fn corrected(scale_factor: f64) -> f64 {
     #[cfg(target_os = "android")]
     if let Some(scale_factor) = android::scale_factor() {
         return scale_factor;
     }
 
-    window.scale_factor()
+    scale_factor
 }
 
 /// The scale factor of a window after winit reported `scale_factor` for it.
@@ -92,14 +97,9 @@ pub(crate) fn scale_factor(window: &winit::window::Window) -> f64 {
 /// font scale change; [`text_size_changed`] picks that up.
 pub(crate) fn rescaled(scale_factor: f64) -> f64 {
     #[cfg(target_os = "android")]
-    {
-        android::read_configuration();
+    android::read_configuration();
 
-        android::scale_factor().unwrap_or(scale_factor)
-    }
-
-    #[cfg(not(target_os = "android"))]
-    scale_factor
+    corrected(scale_factor)
 }
 
 /// The text size of the system, relative to its default, and the default

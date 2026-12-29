@@ -173,7 +173,7 @@ mod shell {
     ///
     /// winit reads the density from the configuration the activity started
     /// with, which misses later changes of the display size.
-    pub fn read_configuration() {
+    pub(crate) fn read_configuration() {
         let Some((font_scale, density)) = java::configuration() else {
             return;
         };
@@ -185,12 +185,12 @@ mod shell {
     }
 
     /// The scale factor of the current density, if known.
-    pub fn scale_factor() -> Option<f64> {
+    pub(crate) fn scale_factor() -> Option<f64> {
         state().scale_factor
     }
 
     /// The font scale read last, if not taken yet.
-    pub fn take_text_scale() -> Option<f32> {
+    pub(crate) fn take_text_scale() -> Option<f32> {
         state().text_scale.take()
     }
 

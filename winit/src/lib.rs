@@ -650,8 +650,11 @@ async fn run_instance<P>(
                 make_visible,
                 on_open,
             } => {
-                // Known once resumed; before the first renderer
-                if let Some(text_size) = platform::text_size_changed() {
+                // Known once resumed; before the first renderer. Later,
+                // AboutToWait recreates all renderers
+                if compositor.is_none()
+                    && let Some(text_size) = platform::text_size_changed()
+                {
                     renderer_settings.text_size = platform::text_size(text_size);
                 }
 
@@ -1818,7 +1821,8 @@ fn run_action<'a, P, C>(
                         .raw
                         .outer_position()
                         .map(|position| {
-                            let position = position.to_logical::<f32>(window.raw.scale_factor());
+                            let position =
+                                position.to_logical::<f32>(platform::scale_factor(&window.raw));
 
                             Point::new(position.x, position.y)
                         })

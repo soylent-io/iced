@@ -10,6 +10,8 @@ import android.graphics.Insets;
 import android.os.Build;
 import android.text.Editable;
 import android.text.Selection;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -186,9 +188,15 @@ public final class IcedHelper {
         activity.runOnUiThread(activity::onBackPressed);
     }
 
-    /** The font scale of the current configuration. */
+    /**
+     * The font scale of the current configuration at iced's default text
+     * size of 16: Android 14+ scales larger text less.
+     */
     public float fontScale() {
-        return activity.getResources().getConfiguration().fontScale;
+        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16, metrics)
+                / (16 * metrics.density);
     }
 
     /**

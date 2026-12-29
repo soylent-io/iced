@@ -292,7 +292,7 @@ where
         self.raw
             .outer_position()
             .ok()
-            .map(|position| position.to_logical(self.raw.scale_factor()))
+            .map(|position| position.to_logical(crate::platform::scale_factor(&self.raw)))
             .map(|position| Point {
                 x: position.x,
                 y: position.y,

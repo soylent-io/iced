@@ -105,6 +105,7 @@ are upstream PRs (see below); the fork drops each one once it merges.
 | winit: on Android, report the night mode as the theme | soylent-io/winit `mobile` (two commits on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~70 | upstream winit: our PR [#4951](https://github.com/rust-windowing/winit/pull/4951) (supersedes the stalled #3995) |
 | winit: on Android, let key bursts drain before redrawing | soylent-io/winit `mobile` (three commits on iced-rs/winit `2026-10-02`), `Cargo.toml` | ~120 | upstream winit: our PR [#4953](https://github.com/rust-windowing/winit/pull/4953) |
 | winit: on iOS, the UIScene life cycle (needed by the iOS 27 SDK) | soylent-io/winit `mobile` (nine commits), `Cargo.toml`, the demo's `Info.plist` | ~500 | upstream winit: [#4888](https://github.com/rust-windowing/winit/pull/4888) for master has the same design |
+| winit: on iOS, carry a redraw requested while drawing to the next iteration | soylent-io/winit `mobile` (two commits) | ~110 | upstream winit: PR not yet opened |
 | Escape and Back close an open `pick_list` | `widget/src/pick_list.rs`, `widget/tests/pick_list.rs` | ~90 | Escape: upstream PR queued (`upstream/pick-list-escape`); Back stays in the fork |
 | Back: `back_handler` widget; on Android, an unused Back press calls `onBackPressed` | `widget/src/back_handler.rs`, `winit/src/platform/android/`, a hook in `winit/src/lib.rs`, tests | ~350 | `back_handler` could go upstream; the Android part stays in the fork |
 | Keep the known system theme when a new window has none | `winit/src/lib.rs` | ~3 | upstream: fixes [#3540](https://github.com/iced-rs/iced/issues/3540) (X11 and Wayland lose the system theme); PR queued |
@@ -147,6 +148,7 @@ winit, for the commits on soylent-io/winit `mobile`:
 | Report the night mode as the theme, live | our PR [#4951](https://github.com/rust-windowing/winit/pull/4951) for master, superseding #3995 (its author handed it over) | open; drop our two theme commits once it merges and iced moves to it |
 | Let key bursts drain before redrawing | our PR [#4953](https://github.com/rust-windowing/winit/pull/4953) for master | open; drop our three key-burst commits once it merges and iced moves to it |
 | On iOS, support the UIScene life cycle | others' PR [#4888](https://github.com/rust-windowing/winit/pull/4888) for master, which ours follows | open; drop our nine iOS commits once iced moves to a winit with it |
+| On iOS, carry a redraw requested while drawing to the next iteration | none yet | drop our two redraw commits once upstream has the fix and iced moves to it |
 
 The lifecycle PR also tests whether upstream is more open to mobile now. It
 is correct winit usage on every platform and mentions no mobile platform. If

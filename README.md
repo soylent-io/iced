@@ -15,6 +15,9 @@
 A cross-platform GUI library for Rust focused on simplicity and type-safety.
 Inspired by [Elm].
 
+__This is the `mobile` branch of [soylent-io/iced], a fork that adds iOS and
+Android. See [Mobile](#mobile).__
+
 <a href="https://github.com/squidowl/halloy">
   <img src="https://iced.rs/showcase/halloy.gif" width="460px">
 </a>
@@ -28,7 +31,7 @@ Inspired by [Elm].
 
 * Simple, easy-to-use, batteries-included API
 * Type-safe, reactive programming model
-* [Cross-platform support] (Windows, macOS, Linux, and the Web)
+* [Cross-platform support] (Windows, macOS, Linux, the Web, and, in this fork, iOS and Android)
 * Responsive layout
 * Built-in widgets (including [text inputs], [scrollables], and more!)
 * Custom widget support (create your own!)
@@ -56,6 +59,23 @@ __Iced is currently experimental software.__ [Take a look at the roadmap] and
 [windowing shell]: winit/
 [Take a look at the roadmap]: ROADMAP.md
 [check out the issues]: https://github.com/iced-rs/iced/issues
+
+## Mobile
+
+This fork runs iced applications on iOS and Android with the same code as on
+desktop: `fn main()` is the entry point on iOS, and Android needs one line,
+`iced::android_main!(main);`. Depend on a release tag:
+
+```toml
+[dependencies]
+iced = { git = "https://github.com/soylent-io/iced", tag = "v26.12.0-rc2" }
+```
+
+- What it supports and why: [MOBILE.md](MOBILE.md)
+- How to build and run: [docs/mobile.md](docs/mobile.md)
+- Releases: [soylent-io/iced releases](https://github.com/soylent-io/iced/releases)
+
+[soylent-io/iced]: https://github.com/soylent-io/iced
 
 ## Overview
 

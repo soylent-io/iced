@@ -22,7 +22,7 @@ this fork carries it.
   the same process. On Android, Back leaves the app unless a widget or a
   `back_handler` uses it.
 - **Touch first.** Tap to focus, caret placement, long-press selection with
-  cut/copy/paste, hover cleared when a finger lifts.
+  cut/copy/paste, hover cleared when a finger lifts, inertial scrolling.
 - **Real text input.** The soft keyboard follows field focus. IME
   composition, surrounding text and input purpose (password, number, ...)
   work on both platforms, through a layer beside winit until winit gains

@@ -232,6 +232,16 @@ where
             window_id: winit::window::WindowId,
             event: winit::event::WindowEvent,
         ) {
+            // On Android, winit redraws before `AboutToWait`: handle the input
+            // of this iteration first, or the frame lags behind the finger
+            #[cfg(any(target_os = "android", iced_check_android))]
+            if matches!(event, winit::event::WindowEvent::RedrawRequested) {
+                self.process_event(
+                    event_loop,
+                    Event::EventLoopAwakened(winit::event::Event::AboutToWait),
+                );
+            }
+
             #[cfg(target_os = "windows")]
             let is_move_or_resize = matches!(
                 event,
@@ -1089,6 +1099,22 @@ async fn run_instance<P>(
                             ..
                         } = state
                         {
+                            // UIKit drops a redraw requested while it draws, and
+                            // `AboutToWait` came before: wake up for the next one
+                            #[cfg(target_os = "ios")]
+                            let redraw_request = match redraw_request {
+                                window::RedrawRequest::NextFrame => {
+                                    window::RedrawRequest::At(frame_time)
+                                }
+                                redraw_request => redraw_request,
+                            };
+
+                            #[cfg(target_os = "ios")]
+                            if let window::RedrawRequest::At(at) = redraw_request {
+                                let _ = control_sender
+                                    .start_send(Control::ChangeFlow(ControlFlow::WaitUntil(at)));
+                            }
+
                             window.request_redraw(redraw_request);
 
                             #[cfg(any(target_os = "android", iced_check_android))]

@@ -41,6 +41,11 @@ use crate::core::{
 
 pub use operation::scrollable::{AbsoluteOffset, RelativeOffset};
 
+use std::collections::VecDeque;
+
+#[cfg(test)]
+mod tests;
+
 /// A widget that can vertically display an infinite amount of content with a
 /// scrollbar.
 ///
@@ -733,18 +738,7 @@ where
                 on_scroll(scroll).perform(state, bounds, content, shell);
             }
 
-            if update.capture {
-                shell.capture_event();
-            }
-
-            if update.invalidate_layout {
-                shell.invalidate_layout();
-            }
-
-            if update.request_redraw {
-                shell.request_redraw();
-            }
-
+            // Before the capture: widgets ignore captured events
             if let Some((id, position)) = update.cancel_touch {
                 let viewport =
                     bounds.intersection(viewport).unwrap_or_default() + state.last_translation;
@@ -761,6 +755,18 @@ where
                     shell,
                     &viewport,
                 );
+            }
+
+            if update.capture {
+                shell.capture_event();
+            }
+
+            if update.invalidate_layout {
+                shell.invalidate_layout();
+            }
+
+            if update.request_redraw {
+                shell.request_redraw();
             }
         }
 
@@ -1256,6 +1262,8 @@ struct State {
     source: Option<Source>,
     segment: Segment,
     last_frame: Option<Instant>,
+    trail: Trail,
+    fling: Option<Fling>,
     last_translation: Vector,
     interaction: Interaction,
     keyboard_modifiers: keyboard::Modifiers,
@@ -1274,6 +1282,114 @@ struct Segment {
     slope: f32,
 }
 
+/// The recent positions of the finger that scrolls.
+#[derive(Debug, Clone, Default)]
+struct Trail {
+    samples: VecDeque<(Instant, Point)>,
+    origin: Point,
+    /// Whether the finger moved past [`touch::TAP_SLOP`].
+    is_drag: bool,
+}
+
+impl Trail {
+    fn start(&mut self, position: Point, now: Instant) {
+        self.samples.clear();
+        self.samples.push_back((now, position));
+        self.origin = position;
+        self.is_drag = false;
+    }
+
+    fn push(&mut self, position: Point, now: Instant) {
+        // Android repeats the position of a resting finger
+        if self
+            .samples
+            .back()
+            .is_some_and(|(_, last)| *last == position)
+        {
+            return;
+        }
+
+        self.samples.push_back((now, position));
+        self.is_drag |= self.origin.distance(position) > touch::TAP_SLOP;
+
+        // Keep one sample older than the window, for slow frames
+        while self.samples.len() > 2
+            && now.saturating_duration_since(self.samples[1].0) > FLING_WINDOW
+        {
+            let _ = self.samples.pop_front();
+        }
+    }
+
+    /// The velocity of a finger lifted at `now`, in pixels per second.
+    fn velocity(&self, now: Instant) -> Vector {
+        let mut samples = self.samples.iter().rev();
+
+        let (Some(&(last, end)), Some(&previous)) = (samples.next(), samples.next()) else {
+            return Vector::ZERO;
+        };
+
+        // A long gap is a rest, unless slow frames hid a movement
+        let rested = last.saturating_duration_since(previous.0) > FLING_REST
+            && previous.1.distance(end) <= touch::TAP_SLOP;
+
+        if !self.is_drag || rested || now.saturating_duration_since(last) > FLING_REST {
+            return Vector::ZERO;
+        }
+
+        let (first, start) = samples
+            .take_while(|(at, _)| last.saturating_duration_since(*at) <= FLING_WINDOW)
+            .last()
+            .copied()
+            .unwrap_or(previous);
+
+        let elapsed = last.saturating_duration_since(first);
+
+        // Events handled at once tell nothing about the velocity
+        if elapsed < Duration::from_millis(1) {
+            return Vector::ZERO;
+        }
+
+        (end - start) * (1.0 / elapsed.as_secs_f32())
+    }
+}
+
+/// The scroll that goes on after a finger lifts.
+#[derive(Debug, Clone, Copy)]
+struct Fling {
+    /// The velocity of the offsets, in pixels per second.
+    velocity: Vector,
+    last_frame: Instant,
+}
+
+impl Fling {
+    /// Moves an axis with the given `velocity` for `elapsed` seconds,
+    /// returning its new offset and velocity.
+    ///
+    /// The result does not depend on how the time is split into frames.
+    fn step(offset: f32, velocity: f32, elapsed: f32, end: f32) -> (f32, f32) {
+        if velocity == 0.0 {
+            return (offset, 0.0);
+        }
+
+        // The time left until the axis is too slow to go on
+        let left = FLING_TIME_CONSTANT * (velocity.abs() / FLING_STOP_VELOCITY).ln().max(0.0);
+        let decay = -elapsed.min(left) / FLING_TIME_CONSTANT;
+        let offset = offset - velocity * FLING_TIME_CONSTANT * decay.exp_m1();
+
+        if (velocity < 0.0 && offset <= 0.0) || (velocity > 0.0 && offset >= end) {
+            return (offset.clamp(0.0, end), 0.0);
+        }
+
+        let velocity = if elapsed < left {
+            velocity * decay.exp()
+        } else {
+            0.0
+        };
+
+        (offset, velocity)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Interaction {
     None,
@@ -1284,7 +1400,10 @@ enum Interaction {
         id: touch::Finger,
         origin: Point,
     },
-    TouchScrolling(Point),
+    TouchScrolling {
+        id: touch::Finger,
+        position: Point,
+    },
     AutoScrolling {
         origin: Point,
         current: Point,
@@ -1426,6 +1545,8 @@ impl Default for State {
                 slope: 0.0,
             },
             last_frame: None,
+            trail: Trail::default(),
+            fling: None,
             last_translation: Vector::ZERO,
             interaction: Interaction::None,
             keyboard_modifiers: keyboard::Modifiers::default(),
@@ -1881,6 +2002,34 @@ const AUTOSCROLL_DEADZONE: f32 = 20.0;
 /// auto-scroll accelerate with the distance from the origin.
 const AUTOSCROLL_SMOOTHNESS: f32 = 1.5;
 
+/// The time constant (in seconds) of the exponential decay of a fling:
+/// `0.998` per millisecond, the normal deceleration rate of `UIScrollView`.
+const FLING_TIME_CONSTANT: f32 = 0.4995;
+
+/// The velocities (in pixels per second) below which an axis does not start
+/// to fling, and at which it stops.
+const FLING_START_VELOCITY: f32 = 50.0;
+const FLING_STOP_VELOCITY: f32 = 20.0;
+
+/// The highest velocity (in pixels per second) of an axis, like Android's.
+const FLING_MAX_VELOCITY: f32 = 8000.0;
+
+/// How far back the velocity of a finger is measured.
+const FLING_WINDOW: Duration = Duration::from_millis(50);
+
+/// How long a finger may be still before it is at rest.
+const FLING_REST: Duration = Duration::from_millis(60);
+
+/// The current time of an event.
+fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = tests::CLOCK.get() {
+        return now;
+    }
+
+    Instant::now()
+}
+
 impl State {
     /// The distance (in pixels) of a rail click's initial page step, given
     /// the length of the scrollable viewport.
@@ -1964,6 +2113,8 @@ impl State {
         content: Size,
         now: Instant,
     ) {
+        self.fling = None;
+
         // The scroll is requested between frames; start the animation one
         // nominal frame early so that the first drawn frame already shows
         // progress
@@ -2110,13 +2261,90 @@ impl State {
         true
     }
 
-    /// Cancels any in-progress smooth scrolling animation, keeping the current
-    /// offsets.
+    /// Starts a fling with the velocity of the finger that was just lifted.
+    fn start_fling(
+        &mut self,
+        direction: Direction,
+        bounds: Rectangle,
+        content: Size,
+        now: Instant,
+    ) {
+        let velocity = direction.align(-self.trail.velocity(now));
+
+        let limit = |scrollbar: Option<&Scrollbar>, velocity: f32| {
+            if scrollbar.is_some() && velocity.abs() >= FLING_START_VELOCITY {
+                velocity.clamp(-FLING_MAX_VELOCITY, FLING_MAX_VELOCITY)
+            } else {
+                0.0
+            }
+        };
+
+        // Cover the time since the last move, up to a frame, so that the
+        // first frame moves
+        let frame = Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
+        let last_move = self.trail.samples.back().map_or(now, |(at, _)| *at);
+        let started = last_move.max(now - frame);
+
+        self.fling = Some(Fling {
+            velocity: Vector::new(
+                limit(direction.horizontal(), velocity.x),
+                limit(direction.vertical(), velocity.y),
+            ),
+            last_frame: started,
+        });
+
+        // Drops the fling if there is nowhere to go
+        let _ = self.step_fling(started, bounds, content);
+    }
+
+    /// Moves the fling, if any, forward to `now`.
+    ///
+    /// Returns `true` if there was a fling.
+    fn step_fling(&mut self, now: Instant, bounds: Rectangle, content: Size) -> bool {
+        let Some(Fling {
+            mut velocity,
+            last_frame,
+        }) = self.fling.take()
+        else {
+            return false;
+        };
+
+        let now = now.max(last_frame);
+        let elapsed = (now - last_frame).as_secs_f32();
+
+        let step = |axis: Axis, offset: &mut Offset, velocity: &mut f32| {
+            if *velocity != 0.0 {
+                let (viewport, content) = (axis.length(bounds), axis.length(content));
+                let current = offset.absolute(viewport, content);
+                let end = (content - viewport).max(0.0);
+
+                let (position, remaining) = Fling::step(current, *velocity, elapsed, end);
+                *offset = Offset::Absolute(position);
+                *velocity = remaining;
+            }
+        };
+
+        step(Axis::X, &mut self.offset_x, &mut velocity.x);
+        step(Axis::Y, &mut self.offset_y, &mut velocity.y);
+
+        if velocity != Vector::ZERO {
+            self.fling = Some(Fling {
+                velocity,
+                last_frame: now,
+            });
+        }
+
+        true
+    }
+
+    /// Cancels any in-progress smooth scrolling animation or fling, keeping the
+    /// current offsets.
     ///
     /// This ensures that direct manipulation (scrollbar drags, touch scrolling,
     /// auto-scrolling, programmatic scrolling) always takes priority over a
     /// pending wheel animation.
     fn cancel(&mut self) {
+        self.fling = None;
         self.target = None;
         self.last_frame = None;
     }
@@ -2563,12 +2791,7 @@ impl State {
             .map(|y| Offset::Relative(y.clamp(0.0, 1.0)))
             .unwrap_or(self.offset_y);
 
-        self.scroll_smoothly_to(
-            Target::new(x, y, bounds, content),
-            bounds,
-            content,
-            Instant::now(),
-        );
+        self.scroll_smoothly_to(Target::new(x, y, bounds, content), bounds, content, now());
     }
 
     /// Scrolls to the given [`AbsoluteOffset`], with the given [`Animation`].
@@ -2607,12 +2830,7 @@ impl State {
             .map(|y| Offset::Absolute(Self::clamp_offset(y, bounds.height, content.height)))
             .unwrap_or(self.offset_y);
 
-        self.scroll_smoothly_to(
-            Target::new(x, y, bounds, content),
-            bounds,
-            content,
-            Instant::now(),
-        );
+        self.scroll_smoothly_to(Target::new(x, y, bounds, content), bounds, content, now());
     }
 
     /// Scrolls by the provided [`AbsoluteOffset`], with the given
@@ -2629,7 +2847,7 @@ impl State {
         let delta = Vector::new(offset.x, offset.y);
 
         if self.should_scroll_smoothly(animation) {
-            self.scroll_smoothly(delta, bounds, content, Instant::now());
+            self.scroll_smoothly(delta, bounds, content, now());
         } else {
             self.scroll(delta, bounds, content);
         }
@@ -2684,6 +2902,11 @@ impl State {
             }
         }
 
+        // A finger that lands on a fling stops it, whatever it touches
+        let stops_fling = cursor_over_scrollable.is_some()
+            && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }))
+            && self.fling.take().is_some();
+
         let mut translation = self.last_translation;
 
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
@@ -2694,6 +2917,16 @@ impl State {
                 && let Some(notification) = self.notify_scroll(bounds, content)
             {
                 interact.scroll = Some(notification);
+            }
+
+            if self.step_fling(*now, bounds, content) {
+                self.source = Some(Source::Touch);
+
+                if let Some(notification) = self.notify_scroll(bounds, content) {
+                    interact.scroll = Some(notification);
+                }
+
+                interact.request_redraw = self.fling.is_some();
             }
 
             translation = self.translation(direction, bounds.size(), content);
@@ -2912,7 +3145,7 @@ impl State {
                                     scrollbar,
                                     cursor_position,
                                     smooth_scroll,
-                                    Instant::now(),
+                                    now(),
                                     bounds,
                                     content,
                                 );
@@ -2932,6 +3165,19 @@ impl State {
                 }
                 _ => {}
             }
+        }
+
+        // The content must not see the press; the finger may still drag
+        if stops_fling
+            && mouse_over_scrollbar.is_none()
+            && let Event::Touch(touch::Event::FingerPressed { id, .. }) = event
+            && let Some(origin) = cursor_over_scrollable
+        {
+            self.trail.start(origin, now());
+            self.interaction = Interaction::TouchPending { id: *id, origin };
+            interact.capture = true;
+            interact.stop = true;
+            return interact;
         }
 
         if matches!(self.interaction, Interaction::AutoScrolling { .. })
@@ -2992,6 +3238,14 @@ impl State {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
                 | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
         ) {
+            if let Event::Touch(touch::Event::FingerLifted { id: lifted, .. }) = event
+                && let Interaction::TouchScrolling { id, .. } = self.interaction
+                && id == *lifted
+            {
+                self.start_fling(direction, bounds, content, now());
+                update.request_redraw = self.fling.is_some();
+            }
+
             self.interaction = Interaction::None;
             return update;
         }
@@ -3003,6 +3257,7 @@ impl State {
                 if is_event_captured =>
             {
                 if let Some(origin) = cursor_over_scrollable {
+                    self.trail.start(origin, now());
                     self.interaction = Interaction::TouchPending { id: *id, origin };
                 }
 
@@ -3021,9 +3276,13 @@ impl State {
                     return update;
                 }
 
-                let Some(position) = cursor.position() else {
+                // An enclosing scrollable obstructs the cursor once the finger
+                // leaves it
+                let Some(position) = cursor.observe().position() else {
                     return update;
                 };
+
+                self.trail.push(position, now());
 
                 // Only movement this scrollable can follow turns into a scroll;
                 // any other is left to an enclosing one
@@ -3045,7 +3304,10 @@ impl State {
                     return update;
                 }
 
-                self.interaction = Interaction::TouchScrolling(origin);
+                self.interaction = Interaction::TouchScrolling {
+                    id: pending,
+                    position: origin,
+                };
                 update.cancel_touch = Some((pending, position));
             }
             _ => {}
@@ -3093,7 +3355,7 @@ impl State {
                 let delta = direction.align(delta);
 
                 if smooth_scroll && is_significant {
-                    self.scroll_smoothly(delta, bounds, content, Instant::now());
+                    self.scroll_smoothly(delta, bounds, content, now());
                 } else {
                     self.scroll(delta, bounds, content);
                 }
@@ -3124,6 +3386,7 @@ impl State {
                     return update;
                 };
 
+                self.fling = None;
                 self.interaction = Interaction::AutoScrolling {
                     origin,
                     current: origin,
@@ -3135,26 +3398,38 @@ impl State {
                 update.request_redraw = true;
             }
             Event::Touch(event)
-                if matches!(self.interaction, Interaction::TouchScrolling(_))
+                if matches!(self.interaction, Interaction::TouchScrolling { .. })
                     || mouse_over_scrollbar.is_none() =>
             {
                 match event {
-                    touch::Event::FingerPressed { .. } => {
+                    touch::Event::FingerPressed { id, .. } => {
                         let Some(position) = cursor_over_scrollable else {
                             return update;
                         };
 
-                        self.interaction = Interaction::TouchScrolling(position);
+                        self.trail.start(position, now());
+                        self.interaction = Interaction::TouchScrolling { id: *id, position };
                     }
-                    touch::Event::FingerMoved { .. } => {
-                        let Interaction::TouchScrolling(scroll_box_touched_at) = self.interaction
+                    touch::Event::FingerMoved { id: moved, .. } => {
+                        let Interaction::TouchScrolling {
+                            id,
+                            position: scroll_box_touched_at,
+                        } = self.interaction
                         else {
                             return update;
                         };
 
-                        let Some(cursor_position) = cursor.position() else {
+                        let Some(cursor_position) = cursor.observe().position() else {
                             return update;
                         };
+
+                        // Another finger
+                        if id != *moved {
+                            update.capture = true;
+                            return update;
+                        }
+
+                        self.trail.push(cursor_position, now());
 
                         let delta = Vector::new(
                             scroll_box_touched_at.x - cursor_position.x,
@@ -3163,7 +3438,10 @@ impl State {
 
                         self.scroll(direction.align(delta), bounds, content);
 
-                        self.interaction = Interaction::TouchScrolling(cursor_position);
+                        self.interaction = Interaction::TouchScrolling {
+                            id,
+                            position: cursor_position,
+                        };
                         self.source = Some(Source::Touch);
 
                         if let Some(notification) = self.notify_scroll(bounds, content) {

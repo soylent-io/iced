@@ -1,0 +1,772 @@
+//! Touch flings, with a simulated clock.
+use super::*;
+use crate::core::shell;
+use crate::core::window::RedrawRequest;
+use crate::core::{Element, mouse::ScrollDelta};
+use crate::{button, column, space, text_input};
+use iced_runtime::user_interface::{self, UserInterface};
+
+use std::cell::Cell;
+
+thread_local! {
+    /// The time returned by [`now`].
+    pub(super) static CLOCK: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+const FRAME: u64 = 16;
+
+#[derive(Debug, Clone)]
+enum Message {
+    Scrolled(&'static str, Scroll),
+    Pressed,
+    Input,
+}
+
+type View = Element<'static, Message, Theme, ()>;
+
+fn boxed(widget: impl Widget<Message, Theme, ()> + 'static) -> View {
+    widget._boxed()
+}
+
+/// A 300x300 window.
+struct Ui {
+    raw: UserInterface<'static, Message, Theme, ()>,
+    cursor: mouse::Cursor,
+    now: Instant,
+    messages: Vec<Message>,
+    redraw_request: RedrawRequest,
+}
+
+impl Ui {
+    const SIZE: Size = Size::new(300.0, 300.0);
+
+    fn new(view: impl Widget<Message, Theme, ()> + 'static) -> Self {
+        let mut ui = Self {
+            raw: UserInterface::build(
+                boxed(view),
+                Self::SIZE,
+                user_interface::Cache::default(),
+                &mut (),
+            ),
+            cursor: mouse::Cursor::Unavailable,
+            now: Instant::now(),
+            messages: Vec::new(),
+            redraw_request: RedrawRequest::Wait,
+        };
+
+        // Let it settle
+        for _ in 0..2 {
+            let _ = ui.frame(FRAME);
+        }
+
+        ui.messages.clear();
+        ui
+    }
+
+    fn rebuild(self, view: impl Widget<Message, Theme, ()> + 'static) -> Self {
+        Self {
+            raw: UserInterface::build(boxed(view), Self::SIZE, self.raw.into_cache(), &mut ()),
+            ..self
+        }
+    }
+
+    fn send(&mut self, event: Event) {
+        CLOCK.set(Some(self.now));
+
+        let mut bus = shell::Bus::new();
+
+        let (state, _) = self.raw.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[event],
+            self.cursor,
+            &mut (),
+            &mut bus,
+        );
+
+        self.messages
+            .extend(bus.drain().map(|(message, _)| message));
+
+        self.redraw_request = match state {
+            user_interface::State::Updated { redraw_request, .. } => redraw_request,
+            user_interface::State::Outdated => RedrawRequest::NextFrame,
+        };
+    }
+
+    fn operate(&mut self, mut operation: impl Operation) {
+        CLOCK.set(Some(self.now));
+        self.raw.operate(&(), &mut operation);
+    }
+
+    fn wait(&mut self, milliseconds: u64) {
+        self.now += Duration::from_millis(milliseconds);
+    }
+
+    /// Draws a frame after the given time, returning whether it requests
+    /// another one.
+    fn frame(&mut self, milliseconds: u64) -> bool {
+        self.wait(milliseconds);
+        self.send(Event::Window(window::Event::RedrawRequested(self.now)));
+
+        self.redraw_request == RedrawRequest::NextFrame
+    }
+
+    /// Draws frames until none is requested, returning how long it took.
+    fn settle(&mut self, frame: u64) -> u64 {
+        let mut elapsed = 0;
+
+        while self.frame(frame) {
+            elapsed += frame;
+            assert!(elapsed < 10_000, "must settle");
+        }
+
+        elapsed
+    }
+
+    fn touch(&mut self, event: impl Fn(touch::Finger, Point) -> touch::Event, position: Point) {
+        self.finger(1, event, position);
+    }
+
+    fn finger(
+        &mut self,
+        id: u64,
+        event: impl Fn(touch::Finger, Point) -> touch::Event,
+        position: Point,
+    ) {
+        self.cursor = mouse::Cursor::Available(position);
+        self.send(Event::Touch(event(touch::Finger(id), position)));
+    }
+
+    /// Drags a finger by `delta` in each of the given number of frames, without
+    /// lifting it. Returns its position.
+    fn drag(&mut self, from: Point, delta: Vector, frames: usize) -> Point {
+        let mut position = from;
+        self.touch(press, position);
+
+        for _ in 0..frames {
+            self.wait(FRAME);
+            position += delta;
+            self.touch(moved, position);
+            let _ = self.frame(0);
+        }
+
+        position
+    }
+
+    fn lift(&mut self, position: Point) {
+        self.touch(lifted, position);
+        self.cursor = mouse::Cursor::Unavailable;
+    }
+
+    fn flick(&mut self, from: Point, delta: Vector) {
+        let position = self.drag(from, delta, 4);
+        self.wait(8);
+        self.lift(position);
+    }
+
+    fn scrolls(&self, id: &str) -> Vec<Scroll> {
+        self.messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::Scrolled(source, scroll) if *source == id => Some(*scroll),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn offset_of(&self, id: &str) -> Vector {
+        let AbsoluteOffset { x, y } = self
+            .scrolls(id)
+            .last()
+            .map(|scroll| scroll.viewport.absolute_offset())
+            .unwrap_or_default();
+
+        Vector::new(x, y)
+    }
+
+    fn offset(&self) -> f32 {
+        self.offset_of("list").y
+    }
+
+    fn presses(&self) -> usize {
+        self.messages
+            .iter()
+            .filter(|message| matches!(message, Message::Pressed))
+            .count()
+    }
+}
+
+fn press(id: touch::Finger, position: Point) -> touch::Event {
+    touch::Event::FingerPressed { id, position }
+}
+
+fn moved(id: touch::Finger, position: Point) -> touch::Event {
+    touch::Event::FingerMoved { id, position }
+}
+
+fn lifted(id: touch::Finger, position: Point) -> touch::Event {
+    touch::Event::FingerLifted { id, position }
+}
+
+fn lost(id: touch::Finger, position: Point) -> touch::Event {
+    touch::Event::FingerLost { id, position }
+}
+
+fn scroll(
+    id: &'static str,
+    content: impl Widget<Message, Theme, ()> + 'static,
+) -> Scrollable<'static, Message, View, Theme> {
+    Scrollable::new(boxed(content))
+        .id(id)
+        .width(300)
+        .height(300)
+        .on_scroll(move |scroll| Message::Scrolled(id, scroll))
+}
+
+fn list(height: u32) -> View {
+    boxed(scroll("list", space().width(300).height(height)))
+}
+
+/// A list covered by a button.
+fn buttons() -> View {
+    boxed(scroll(
+        "list",
+        button(space().width(300).height(20_000)).on_press(Message::Pressed),
+    ))
+}
+
+const START: Point = Point::new(150.0, 200.0);
+
+/// 1250 pixels per second upwards
+const FLICK: Vector = Vector::new(0.0, -20.0);
+
+/// Whether the offset stays the same for a while.
+fn is_still(ui: &mut Ui) -> bool {
+    let offset = ui.offset();
+
+    for _ in 0..5 {
+        let _ = ui.frame(FRAME);
+    }
+
+    ui.offset() == offset
+}
+
+#[test]
+fn fling_goes_on_and_decelerates() {
+    let mut ui = Ui::new(list(20_000));
+    ui.flick(START, FLICK);
+
+    assert_eq!(ui.offset(), 80.0);
+    assert_eq!(ui.redraw_request, RedrawRequest::NextFrame);
+
+    let mut offsets = vec![ui.offset()];
+    for _ in 0..20 {
+        assert!(ui.frame(FRAME));
+        offsets.push(ui.offset());
+    }
+
+    let steps: Vec<_> = offsets.windows(2).map(|pair| pair[1] - pair[0]).collect();
+
+    // The first frame also covers the 8 ms before the lift
+    assert!((steps[0] - 1250.0 * 0.024).abs() < 1.0, "{steps:?}");
+
+    for pair in steps[1..].windows(2) {
+        let decay = pair[1] / pair[0];
+        assert!((decay - 0.998_f32.powi(16)).abs() < 0.002, "{steps:?}");
+    }
+
+    // The distance of an exponential decay from 1250 to 20 pixels per second
+    let elapsed = 20 * FRAME + ui.settle(FRAME);
+    let expected = 80.0 + 0.4995 * (1250.0 - 20.0);
+    assert!((ui.offset() - expected).abs() < 1.0, "{}", ui.offset());
+    assert!((2000..2100).contains(&elapsed), "{elapsed}");
+}
+
+#[test]
+fn fling_is_independent_of_the_frame_rate() {
+    let ends: Vec<_> = [4, 8, 16, 33, 250]
+        .into_iter()
+        .map(|frame| {
+            let mut ui = Ui::new(list(20_000));
+            ui.flick(START, FLICK);
+            let _ = ui.settle(frame);
+            ui.offset()
+        })
+        .collect();
+
+    assert!(
+        ends.iter().all(|end| (end - ends[0]).abs() < 0.1),
+        "{ends:?}"
+    );
+}
+
+#[test]
+fn fling_requests_no_redraws_after_it_stops() {
+    let mut ui = Ui::new(list(20_000));
+    ui.flick(START, FLICK);
+    let _ = ui.settle(FRAME);
+
+    ui.messages.clear();
+
+    for _ in 0..5 {
+        assert!(!ui.frame(FRAME));
+        assert_eq!(ui.redraw_request, RedrawRequest::Wait);
+    }
+
+    assert!(ui.messages.is_empty());
+}
+
+#[test]
+fn fling_notifies_each_frame_as_touch() {
+    let mut ui = Ui::new(list(20_000));
+    ui.flick(START, FLICK);
+    ui.messages.clear();
+
+    for _ in 0..10 {
+        let _ = ui.frame(FRAME);
+    }
+
+    let scrolls = ui.scrolls("list");
+    assert_eq!(scrolls.len(), 10);
+    assert!(scrolls.iter().all(|scroll| scroll.source == Source::Touch));
+}
+
+#[test]
+fn rested_finger_does_not_fling() {
+    let mut ui = Ui::new(list(20_000));
+
+    let position = ui.drag(START, FLICK, 4);
+
+    // Android repeats the position
+    for _ in 0..7 {
+        ui.wait(10);
+        ui.touch(moved, position);
+    }
+
+    ui.lift(position);
+    assert!(is_still(&mut ui));
+    assert_eq!(ui.offset(), 80.0);
+}
+
+#[test]
+fn velocity_is_the_recent_one() {
+    let mut ui = Ui::new(list(20_000));
+
+    // Fast at first, then too slow to fling
+    let mut position = ui.drag(START, FLICK, 4);
+    for _ in 0..6 {
+        ui.wait(FRAME);
+        position.y -= 0.5;
+        ui.touch(moved, position);
+    }
+
+    ui.lift(position);
+    assert!(is_still(&mut ui));
+}
+
+#[test]
+fn slow_frames_still_fling() {
+    let mut ui = Ui::new(list(20_000));
+    let mut position = START;
+    ui.touch(press, position);
+
+    for _ in 0..3 {
+        ui.wait(55);
+        position.y -= 50.0;
+        ui.touch(moved, position);
+    }
+
+    ui.wait(55);
+    ui.lift(position);
+    assert!(!is_still(&mut ui));
+}
+
+#[test]
+fn single_slow_frame_flings_unless_the_finger_rested() {
+    for (distance, flings) in [(100.0, true), (8.0, false)] {
+        let mut ui = Ui::new(list(20_000));
+        let near = START - Vector::new(0.0, 20.0);
+        ui.touch(press, START);
+        ui.touch(moved, near);
+        ui.wait(100);
+        let end = near - Vector::new(0.0, distance);
+        ui.touch(moved, end);
+        ui.lift(end);
+        assert_eq!(is_still(&mut ui), !flings, "{distance} px");
+    }
+}
+
+#[test]
+fn velocity_is_clamped() {
+    let mut ui = Ui::new(list(100_000));
+    ui.flick(START, Vector::new(0.0, -1000.0));
+    let start = ui.offset();
+    let _ = ui.settle(FRAME);
+
+    assert!((ui.offset() - start - 0.4995 * (8000.0 - 20.0)).abs() < 2.0);
+}
+
+#[test]
+fn events_handled_at_once_do_not_fling() {
+    let mut ui = Ui::new(list(20_000));
+    ui.touch(press, START);
+    ui.touch(moved, START + FLICK);
+    ui.lift(START + FLICK);
+
+    assert!(is_still(&mut ui));
+}
+
+#[test]
+fn lost_finger_does_not_fling() {
+    let mut ui = Ui::new(list(20_000));
+    let position = ui.drag(START, FLICK, 4);
+    ui.touch(lost, position);
+
+    assert!(is_still(&mut ui));
+    assert_eq!(ui.offset(), 80.0);
+}
+
+#[test]
+fn other_finger_does_not_fling_nor_scroll() {
+    let mut ui = Ui::new(buttons());
+    let position = ui.drag(START, FLICK, 4);
+
+    ui.wait(8);
+    ui.finger(2, press, Point::new(10.0, 10.0));
+    ui.finger(2, moved, Point::new(10.0, 60.0));
+    let _ = ui.frame(FRAME);
+    assert_eq!(ui.offset(), 80.0);
+
+    ui.finger(2, lifted, Point::new(10.0, 60.0));
+    ui.lift(position);
+    assert!(is_still(&mut ui));
+}
+
+#[test]
+fn tap_stops_a_fling_and_does_nothing_else() {
+    let mut ui = Ui::new(buttons());
+    ui.flick(START, FLICK);
+    assert!(ui.frame(FRAME) && ui.frame(FRAME));
+    let offset = ui.offset();
+
+    // A tap within the slop
+    ui.touch(press, START);
+    ui.wait(FRAME);
+    ui.touch(moved, START + Vector::new(0.0, -5.0));
+    let _ = ui.frame(FRAME);
+    ui.lift(START + Vector::new(0.0, -5.0));
+
+    assert!(is_still(&mut ui));
+    assert_eq!(ui.offset(), offset);
+    assert_eq!(ui.presses(), 0);
+
+    // The next one presses
+    ui.touch(press, START);
+    ui.lift(START);
+    assert_eq!(ui.presses(), 1);
+}
+
+#[test]
+fn drag_after_stopping_a_fling_scrolls_and_flings() {
+    let mut ui = Ui::new(buttons());
+    ui.flick(START, FLICK);
+    assert!(ui.frame(FRAME));
+    let offset = ui.offset();
+
+    let position = ui.drag(START, FLICK, 4);
+    assert_eq!(ui.offset(), offset + 80.0);
+
+    ui.lift(position);
+    assert!(!is_still(&mut ui));
+    assert_eq!(ui.presses(), 0);
+}
+
+#[test]
+fn drag_started_on_a_button_flings() {
+    let mut ui = Ui::new(buttons());
+    ui.flick(START, FLICK);
+
+    assert!(!is_still(&mut ui));
+    assert_eq!(ui.presses(), 0);
+}
+
+#[test]
+fn fling_stops_at_the_edges() {
+    let mut ui = Ui::new(list(500));
+    ui.flick(START, FLICK);
+    let elapsed = ui.settle(FRAME);
+
+    assert_eq!(ui.offset(), 200.0);
+    assert!(elapsed < 300, "{elapsed}");
+
+    // Nowhere to go: no fling, so a tap is not lost to it
+    ui.flick(START, FLICK);
+    assert_ne!(ui.redraw_request, RedrawRequest::NextFrame);
+
+    ui.flick(Point::new(150.0, 50.0), -FLICK);
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset(), 0.0);
+}
+
+#[test]
+fn fling_follows_the_anchor() {
+    let mut ui = Ui::new(scroll("list", space().width(300).height(20_000)).anchor_bottom());
+    ui.flick(Point::new(150.0, 50.0), -FLICK);
+    let start = ui.offset();
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(start, 80.0);
+    assert!((ui.offset() - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+}
+
+#[test]
+fn fling_moves_each_axis() {
+    let mut ui = Ui::new(scroll("list", space().width(400).height(20_000)).direction(
+        Direction::Both {
+            vertical: Scrollbar::default(),
+            horizontal: Scrollbar::default(),
+        },
+    ));
+
+    ui.flick(START, Vector::new(-10.0, -20.0));
+    let _ = ui.settle(FRAME);
+
+    // The horizontal axis reaches its edge, the vertical one goes on
+    let offset = ui.offset_of("list");
+    assert_eq!(offset.x, 100.0);
+    assert!((offset.y - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+}
+
+#[test]
+fn other_scrolling_cancels_a_fling() {
+    fn flinging() -> Ui {
+        let mut ui = Ui::new(list(20_000));
+        ui.flick(START, FLICK);
+        assert!(ui.frame(FRAME));
+        ui
+    }
+
+    let to = |y| AbsoluteOffset {
+        x: None,
+        y: Some(y),
+    };
+
+    for animation in [Animation::Instant, Animation::Smooth] {
+        let mut ui = flinging();
+        ui.operate(operation::scrollable::scroll_to(
+            "list".into(),
+            to(5000.0),
+            animation,
+        ));
+        let _ = ui.settle(FRAME);
+        assert_eq!(ui.offset(), 5000.0, "scroll_to {animation:?}");
+
+        let mut ui = flinging();
+        ui.operate(operation::scrollable::snap_to(
+            "list".into(),
+            RelativeOffset {
+                x: None,
+                y: Some(1.0),
+            },
+            animation,
+        ));
+        let _ = ui.settle(FRAME);
+        assert_eq!(ui.offset(), 19_700.0, "snap_to {animation:?}");
+
+        let mut ui = flinging();
+        let offset = ui.offset();
+        ui.operate(operation::scrollable::scroll_by(
+            "list".into(),
+            AbsoluteOffset { x: 0.0, y: 100.0 },
+            animation,
+        ));
+        let _ = ui.settle(FRAME);
+        assert!(
+            (ui.offset() - offset - 100.0).abs() < 0.01,
+            "scroll_by {animation:?}"
+        );
+    }
+
+    for (delta, distance) in [
+        (ScrollDelta::Pixels { x: 0.0, y: -30.0 }, 30.0),
+        (ScrollDelta::Lines { x: 0.0, y: -1.0 }, 120.0),
+    ] {
+        let mut ui = flinging();
+        let offset = ui.offset();
+        ui.cursor = mouse::Cursor::Available(START);
+        ui.send(Event::Mouse(mouse::Event::WheelScrolled { delta }));
+        let _ = ui.settle(FRAME);
+        assert!((ui.offset() - offset - distance).abs() < 0.01, "{delta:?}");
+    }
+
+    // The scroller
+    let mut ui = flinging();
+    let grab = Point::new(295.0, 2.0);
+    ui.cursor = mouse::Cursor::Available(grab);
+    ui.send(Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    )));
+    assert!(is_still(&mut ui), "scrollbar");
+}
+
+#[test]
+fn revealing_the_focused_field_cancels_a_fling() {
+    let mut ui = Ui::new(scroll(
+        "list",
+        column![
+            space().height(1000),
+            text_input("", "").id("field").on_input(|_| Message::Input),
+            space().height(20_000),
+        ],
+    ));
+
+    ui.operate(operation::focusable::focus("field".into()));
+    ui.flick(START, FLICK);
+    assert!(ui.frame(FRAME));
+
+    CLOCK.set(Some(ui.now));
+    let mut next: Option<Box<dyn Operation>> = Some(Box::new(
+        operation::focusable::ensure_visible(Rectangle::with_size(Ui::SIZE)),
+    ));
+
+    while let Some(mut operation) = next.take() {
+        ui.raw.operate(&(), operation.as_mut());
+
+        if let operation::Outcome::Chain(chained) = operation.finish() {
+            next = Some(chained);
+        }
+    }
+
+    let _ = ui.settle(FRAME);
+    let offset = ui.offset();
+    assert!((700.0..=1000.0).contains(&offset), "{offset}");
+    assert!(is_still(&mut ui));
+}
+
+#[test]
+fn fling_stays_within_new_content() {
+    let mut ui = Ui::new(list(20_000));
+    ui.flick(START, FLICK);
+    assert!(ui.frame(FRAME));
+
+    let mut ui = ui.rebuild(list(350));
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset(), 50.0);
+
+    // It does not come back when the content grows again
+    let mut ui = ui.rebuild(list(20_000));
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset(), 50.0);
+}
+
+#[test]
+fn fling_does_not_reach_another_scrollable() {
+    let mut ui = Ui::new(list(20_000));
+    ui.flick(START, FLICK);
+    assert!(ui.frame(FRAME));
+    ui.messages.clear();
+
+    let mut ui = ui.rebuild(scroll("other", space().width(300).height(20_000)));
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset_of("other"), Vector::ZERO);
+}
+
+/// A horizontal list of buttons, 100 pixels tall, on top of a vertical list.
+fn nested() -> View {
+    let carousel = Scrollable::new(
+        button(space().width(20_000).height(100))
+            .on_press(Message::Pressed)
+            .padding(0),
+    )
+    .id("carousel")
+    .horizontal()
+    .width(300)
+    .height(100)
+    .on_scroll(|scroll| Message::Scrolled("carousel", scroll));
+
+    boxed(scroll(
+        "list",
+        column![carousel, space().width(300).height(20_000)],
+    ))
+}
+
+#[test]
+fn nested_scrollables_fling_on_their_own() {
+    let inside = Point::new(150.0, 80.0);
+
+    let mut ui = Ui::new(nested());
+    ui.flick(inside, Vector::new(-20.0, 0.0));
+    let _ = ui.settle(FRAME);
+    assert!((ui.offset_of("carousel").x - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+    assert_eq!(ui.offset(), 0.0);
+
+    let mut ui = Ui::new(nested());
+    ui.flick(inside, FLICK);
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset_of("carousel").x, 0.0);
+    assert!((ui.offset() - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+}
+
+#[test]
+fn touch_stops_the_fling_of_an_inner_scrollable() {
+    let inside = Point::new(150.0, 80.0);
+
+    let mut ui = Ui::new(nested());
+    ui.flick(inside, Vector::new(-20.0, 0.0));
+    assert!(ui.frame(FRAME));
+    let x = ui.offset_of("carousel").x;
+
+    ui.touch(press, inside);
+    ui.lift(inside);
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset_of("carousel").x, x);
+    assert_eq!(ui.presses(), 0);
+
+    // The outer one follows a drag that stops the inner one
+    ui.flick(inside, Vector::new(-20.0, 0.0));
+    assert!(ui.frame(FRAME));
+    let _ = ui.drag(inside, FLICK, 4);
+    assert_eq!(ui.offset(), 80.0);
+}
+
+#[test]
+fn inner_scrollable_follows_a_finger_that_leaves_the_outer_one() {
+    let mut ui = Ui::new(column![
+        scroll(
+            "list",
+            scroll("inner", space().width(300).height(20_000)).height(150)
+        )
+        .height(150),
+        space().height(150),
+    ]);
+
+    let from = Point::new(150.0, 100.0);
+    ui.touch(press, from);
+    ui.wait(FRAME);
+    ui.touch(moved, from + Vector::new(0.0, 100.0));
+    ui.wait(FRAME);
+    ui.touch(moved, from + Vector::new(0.0, 60.0));
+    let _ = ui.frame(FRAME);
+
+    assert_eq!(ui.offset_of("inner").y, 40.0);
+}
+
+#[test]
+fn mouse_does_not_fling() {
+    let mut ui = Ui::new(list(20_000));
+    let button = mouse::Button::Left;
+
+    ui.cursor = mouse::Cursor::Available(START);
+    ui.send(Event::Mouse(mouse::Event::ButtonPressed(button)));
+
+    for step in 1..5 {
+        ui.wait(FRAME);
+        let position = START + FLICK * step as f32;
+        ui.cursor = mouse::Cursor::Available(position);
+        ui.send(Event::Mouse(mouse::Event::CursorMoved { position }));
+    }
+
+    ui.send(Event::Mouse(mouse::Event::ButtonReleased(button)));
+    assert!(is_still(&mut ui));
+    assert_eq!(ui.offset(), 0.0);
+}

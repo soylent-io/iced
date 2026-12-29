@@ -1409,6 +1409,16 @@ enum Interaction {
 }
 
 impl Interaction {
+    /// The finger of a touch interaction, if any.
+    fn finger(&self) -> Option<touch::Finger> {
+        match self {
+            Interaction::TouchPending { id, .. } | Interaction::TouchScrolling { id, .. } => {
+                Some(*id)
+            }
+            _ => None,
+        }
+    }
+
     /// The axis of the active scrollbar interaction — a scroller drag or a
     /// held rail — if any.
     fn axis(&self) -> Option<Axis> {
@@ -2279,7 +2289,7 @@ impl State {
         // first frame moves
         let frame = Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
         let last_move = self.trail.samples.back().map_or(now, |(at, _)| *at);
-        let started = last_move.max(now - frame);
+        let started = last_move.max(now.checked_sub(frame).unwrap_or(now));
 
         self.fling = Some(Fling {
             velocity: Vector::new(
@@ -3234,9 +3244,17 @@ impl State {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
                 | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
         ) {
-            if let Event::Touch(touch::Event::FingerLifted { id: lifted, .. }) = event
-                && let Interaction::TouchScrolling { id, .. } = self.interaction
-                && id == *lifted
+            // Another finger
+            if let Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) = event
+                && self.interaction.finger().is_some_and(|finger| finger != *id)
+            {
+                return update;
+            }
+
+            if let Event::Touch(touch::Event::FingerLifted { .. }) = event
+                && let Interaction::TouchScrolling { .. } = self.interaction
             {
                 self.start_fling(direction, bounds, content, now());
                 update.request_redraw = self.fling.is_some();
@@ -3402,6 +3420,11 @@ impl State {
                         let Some(position) = cursor_over_scrollable else {
                             return update;
                         };
+
+                        // Another finger scrolls already
+                        if self.interaction.finger().is_some() {
+                            return update;
+                        }
 
                         self.trail.start(position, now());
                         self.interaction = Interaction::TouchScrolling { id: *id, position };

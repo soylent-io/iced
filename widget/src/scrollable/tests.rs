@@ -240,12 +240,12 @@ const START: Point = Point::new(150.0, 200.0);
 /// 1250 pixels per second upwards
 const FLICK: Vector = Vector::new(0.0, -20.0);
 
-/// Whether the offset stays the same for a while.
 /// The distance a fling at `velocity` goes until it stops.
 fn flung(velocity: f32) -> f32 {
     FLING_TIME_CONSTANT * (velocity - FLING_STOP_VELOCITY)
 }
 
+/// Whether the offset stays the same for a while.
 fn is_still(ui: &mut Ui) -> bool {
     let offset = ui.offset();
 
@@ -443,8 +443,12 @@ fn other_finger_does_not_fling_nor_scroll() {
     assert_eq!(ui.offset(), 80.0);
 
     ui.finger(2, lifted, Point::new(10.0, 60.0));
-    ui.lift(position);
     assert!(is_still(&mut ui));
+
+    // The first finger still scrolls
+    ui.touch(moved, position + FLICK);
+    let _ = ui.frame(0);
+    assert_eq!(ui.offset(), 100.0);
 }
 
 #[test]

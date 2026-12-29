@@ -1308,7 +1308,7 @@ dependencies = [
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/soylent-io/winit.git?rev=fd2d00fb030f2268b1953aedd9e60bbed00568ed#fd2d00fb030f2268b1953aedd9e60bbed00568ed"
+source = "git+https://github.com/soylent-io/winit.git?rev=c5eff06d7c823eb281137e5436d742aeba004c90#c5eff06d7c823eb281137e5436d742aeba004c90"
 
 [[package]]
 name = "dtor"
@@ -7009,7 +7009,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/soylent-io/winit.git?rev=fd2d00fb030f2268b1953aedd9e60bbed00568ed#fd2d00fb030f2268b1953aedd9e60bbed00568ed"
+source = "git+https://github.com/soylent-io/winit.git?rev=c5eff06d7c823eb281137e5436d742aeba004c90#c5eff06d7c823eb281137e5436d742aeba004c90"
 dependencies = [
  "ahash",
  "android-activity",

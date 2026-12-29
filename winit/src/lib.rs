@@ -1110,8 +1110,9 @@ async fn run_instance<P>(
                                 };
 
                                 if let Some(at) = at {
-                                    let _ = control_sender
-                                        .start_send(Control::ChangeFlow(ControlFlow::WaitUntil(at)));
+                                    let _ = control_sender.start_send(Control::ChangeFlow(
+                                        ControlFlow::WaitUntil(at),
+                                    ));
                                 }
 
                                 at.map_or(redraw_request, window::RedrawRequest::At)

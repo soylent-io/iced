@@ -3248,7 +3248,10 @@ impl State {
             if let Event::Touch(
                 touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
             ) = event
-                && self.interaction.finger().is_some_and(|finger| finger != *id)
+                && self
+                    .interaction
+                    .finger()
+                    .is_some_and(|finger| finger != *id)
             {
                 return update;
             }
@@ -3457,7 +3460,8 @@ impl State {
 
                         self.scroll(direction.align(delta), bounds, content);
 
-                        if let Interaction::TouchScrolling { position, .. } = &mut self.interaction {
+                        if let Interaction::TouchScrolling { position, .. } = &mut self.interaction
+                        {
                             *position = cursor_position;
                         }
 

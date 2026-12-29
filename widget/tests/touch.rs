@@ -431,6 +431,9 @@ fn swipe_flings_and_a_tap_stops_it() {
     // A tap stops the fling without pressing the button
     let _ = simulator.tap(from);
 
-    assert_eq!(offset_after(&mut simulator, Duration::from_millis(400)), None);
+    assert_eq!(
+        offset_after(&mut simulator, Duration::from_millis(400)),
+        None
+    );
     assert_eq!(simulator.into_messages().count(), 0, "no press");
 }

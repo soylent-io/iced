@@ -744,4 +744,28 @@ mod tests {
         assert!(is_drawable_emoji(&mut collection([0, 0])).unwrap());
         assert!(!is_drawable_emoji(&mut collection([0, 1])).unwrap());
     }
+
+    #[test]
+    fn bitmaps_count_after_colr_v1() {
+        // Two tables, `COLR` v1 first; both point at the version
+        let mut face = vec![0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0];
+
+        for tag in [*b"COLR", *b"sbix"] {
+            face.extend_from_slice(&tag);
+            face.extend_from_slice(&[0; 4]);
+            face.extend_from_slice(&44u32.to_be_bytes());
+            face.extend_from_slice(&2u32.to_be_bytes());
+        }
+
+        face.extend_from_slice(&[0, 1]);
+
+        assert!(is_drawable_emoji(&mut Cursor::new(face)).unwrap());
+    }
+
+    #[test]
+    fn damaged_collection_is_not() {
+        let header = b"ttcf\0\x01\0\0\xff\xff\xff\xff";
+
+        assert!(!is_drawable_emoji(&mut Cursor::new(header)).unwrap());
+    }
 }

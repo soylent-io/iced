@@ -432,7 +432,7 @@ fn lost_finger_does_not_fling() {
 }
 
 #[test]
-fn other_finger_does_not_fling_nor_scroll() {
+fn other_finger_on_a_button_does_not_fling_nor_scroll() {
     let mut ui = Ui::new(buttons());
     let position = ui.drag(START, FLICK, 4);
 
@@ -446,6 +446,23 @@ fn other_finger_does_not_fling_nor_scroll() {
     assert!(is_still(&mut ui));
 
     // The first finger still scrolls
+    ui.touch(moved, position + FLICK);
+    let _ = ui.frame(0);
+    assert_eq!(ui.offset(), 100.0);
+}
+
+#[test]
+fn other_finger_on_plain_content_does_not_scroll() {
+    let mut ui = Ui::new(list(20_000));
+    let position = ui.drag(START, FLICK, 4);
+    let other = Point::new(10.0, 200.0);
+
+    ui.finger(2, press, other);
+    ui.finger(2, moved, other + FLICK);
+    let _ = ui.frame(FRAME);
+    assert_eq!(ui.offset(), 80.0);
+
+    ui.finger(2, lifted, other + FLICK);
     ui.touch(moved, position + FLICK);
     let _ = ui.frame(0);
     assert_eq!(ui.offset(), 100.0);

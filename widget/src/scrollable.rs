@@ -1367,10 +1367,6 @@ impl Fling {
     ///
     /// The result does not depend on how the time is split into frames.
     fn step(offset: f32, velocity: f32, elapsed: f32, end: f32) -> (f32, f32) {
-        if velocity == 0.0 {
-            return (offset, 0.0);
-        }
-
         // The time left until the axis is too slow to go on
         let left = FLING_TIME_CONSTANT * (velocity.abs() / FLING_STOP_VELOCITY).ln().max(0.0);
         let decay = -elapsed.min(left) / FLING_TIME_CONSTANT;
@@ -2499,7 +2495,7 @@ impl State {
         let notification = self.notify_viewport(bounds, content);
 
         if notification.is_some() {
-            self.last_scrolled = Some(Instant::now());
+            self.last_scrolled = Some(now());
         }
 
         notification
@@ -2892,9 +2888,9 @@ impl State {
                     | mouse::Event::CursorLeft,
                 ) => true,
                 Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                    last_scrolled.elapsed() > Duration::from_millis(100)
+                    now().saturating_duration_since(last_scrolled) > Duration::from_millis(100)
                 }
-                _ => last_scrolled.elapsed() > Duration::from_millis(1500),
+                _ => now().saturating_duration_since(last_scrolled) > Duration::from_millis(1500),
             };
 
             if clear_transaction {
@@ -3438,10 +3434,10 @@ impl State {
 
                         self.scroll(direction.align(delta), bounds, content);
 
-                        self.interaction = Interaction::TouchScrolling {
-                            id,
-                            position: cursor_position,
-                        };
+                        if let Interaction::TouchScrolling { position, .. } = &mut self.interaction {
+                            *position = cursor_position;
+                        }
+
                         self.source = Some(Source::Touch);
 
                         if let Some(notification) = self.notify_scroll(bounds, content) {

@@ -1102,18 +1102,20 @@ async fn run_instance<P>(
                             // UIKit drops a redraw requested while it draws, and
                             // `AboutToWait` came before: wake up for the next one
                             #[cfg(target_os = "ios")]
-                            let redraw_request = match redraw_request {
-                                window::RedrawRequest::NextFrame => {
-                                    window::RedrawRequest::At(frame_time)
-                                }
-                                redraw_request => redraw_request,
-                            };
+                            let redraw_request = {
+                                let at = match redraw_request {
+                                    window::RedrawRequest::NextFrame => Some(frame_time),
+                                    window::RedrawRequest::At(at) => Some(at),
+                                    window::RedrawRequest::Wait => None,
+                                };
 
-                            #[cfg(target_os = "ios")]
-                            if let window::RedrawRequest::At(at) = redraw_request {
-                                let _ = control_sender
-                                    .start_send(Control::ChangeFlow(ControlFlow::WaitUntil(at)));
-                            }
+                                if let Some(at) = at {
+                                    let _ = control_sender
+                                        .start_send(Control::ChangeFlow(ControlFlow::WaitUntil(at)));
+                                }
+
+                                at.map_or(redraw_request, window::RedrawRequest::At)
+                            };
 
                             window.request_redraw(redraw_request);
 

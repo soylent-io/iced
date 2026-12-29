@@ -45,10 +45,15 @@ fn is_focused<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>) -> b
 /// Holds the finger still past the long press delay.
 fn long_press<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>, position: Point) {
     let _ = simulator.press_finger(position);
-    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
-        Instant::now() + Duration::from_secs(1),
-    ))]);
+    redraw_after(simulator, Duration::from_secs(1));
     let _ = simulator.lift_finger();
+}
+
+/// Processes a redraw `after` the current time.
+fn redraw_after<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>, after: Duration) {
+    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
+        Instant::now() + after,
+    ))]);
 }
 
 /// Taps the center of the edit menu item with the given label.
@@ -383,9 +388,7 @@ fn offset_after(
     simulator: &mut Simulator<'_, Fling, Theme, Renderer>,
     after: Duration,
 ) -> Option<f32> {
-    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
-        Instant::now() + after,
-    ))]);
+    redraw_after(simulator, after);
 
     simulator
         .drain()

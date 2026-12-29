@@ -241,6 +241,11 @@ const START: Point = Point::new(150.0, 200.0);
 const FLICK: Vector = Vector::new(0.0, -20.0);
 
 /// Whether the offset stays the same for a while.
+/// The distance a fling at `velocity` goes until it stops.
+fn flung(velocity: f32) -> f32 {
+    FLING_TIME_CONSTANT * (velocity - FLING_STOP_VELOCITY)
+}
+
 fn is_still(ui: &mut Ui) -> bool {
     let offset = ui.offset();
 
@@ -277,7 +282,7 @@ fn fling_goes_on_and_decelerates() {
 
     // The distance of an exponential decay from 1250 to 20 pixels per second
     let elapsed = 20 * FRAME + ui.settle(FRAME);
-    let expected = 80.0 + 0.4995 * (1250.0 - 20.0);
+    let expected = 80.0 + flung(1250.0);
     assert!((ui.offset() - expected).abs() < 1.0, "{}", ui.offset());
     assert!((2000..2100).contains(&elapsed), "{elapsed}");
 }
@@ -403,7 +408,7 @@ fn velocity_is_clamped() {
     let start = ui.offset();
     let _ = ui.settle(FRAME);
 
-    assert!((ui.offset() - start - 0.4995 * (8000.0 - 20.0)).abs() < 2.0);
+    assert!((ui.offset() - start - flung(8000.0)).abs() < 2.0);
 }
 
 #[test]
@@ -516,7 +521,7 @@ fn fling_follows_the_anchor() {
     let _ = ui.settle(FRAME);
 
     assert_eq!(start, 80.0);
-    assert!((ui.offset() - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+    assert!((ui.offset() - 80.0 - flung(1250.0)).abs() < 1.0);
 }
 
 #[test]
@@ -534,7 +539,7 @@ fn fling_moves_each_axis() {
     // The horizontal axis reaches its edge, the vertical one goes on
     let offset = ui.offset_of("list");
     assert_eq!(offset.x, 100.0);
-    assert!((offset.y - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+    assert!((offset.y - 80.0 - flung(1250.0)).abs() < 1.0);
 }
 
 #[test]
@@ -697,14 +702,14 @@ fn nested_scrollables_fling_on_their_own() {
     let mut ui = Ui::new(nested());
     ui.flick(inside, Vector::new(-20.0, 0.0));
     let _ = ui.settle(FRAME);
-    assert!((ui.offset_of("carousel").x - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+    assert!((ui.offset_of("carousel").x - 80.0 - flung(1250.0)).abs() < 1.0);
     assert_eq!(ui.offset(), 0.0);
 
     let mut ui = Ui::new(nested());
     ui.flick(inside, FLICK);
     let _ = ui.settle(FRAME);
     assert_eq!(ui.offset_of("carousel").x, 0.0);
-    assert!((ui.offset() - 80.0 - 0.4995 * 1230.0).abs() < 1.0);
+    assert!((ui.offset() - 80.0 - flung(1250.0)).abs() < 1.0);
 }
 
 #[test]

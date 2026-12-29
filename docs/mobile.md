@@ -85,6 +85,41 @@ Logs go to the system log:
 xcrun simctl spawn booted log stream --predicate 'process == "IcedDemo"'
 ```
 
+### Scene life cycle
+
+Apps built with the iOS 27 SDK (Xcode 27) must use UIKit's scene life cycle,
+or they fail to launch. An app opts in with a `UIApplicationSceneManifest`
+in its `Info.plist`, as the demo's `mobile/ios/project.yml` does:
+
+```xml
+<key>UIApplicationSceneManifest</key>
+<dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <false/>
+    <key>UISceneConfigurations</key>
+    <dict>
+        <key>UIWindowSceneSessionRoleApplication</key>
+        <array>
+            <dict>
+                <key>UISceneConfigurationName</key>
+                <string>Default</string>
+            </dict>
+        </array>
+    </dict>
+</dict>
+```
+
+- No scene delegate is needed: winit observes the scene notifications and
+  puts its window in the app's scene. An app that wants scene callbacks of
+  its own (URLs through `scene:openURLContexts:`, user activities) names
+  its `UIWindowSceneDelegate` class in `UISceneDelegateClassName`, next to
+  `UISceneConfigurationName`.
+- One scene: keep `UIApplicationSupportsMultipleScenes` false.
+- With the iOS 26 SDK the manifest is optional. Without it, the app uses the
+  app-delegate life cycle, and iOS 26 logs "`UIScene` lifecycle will soon be
+  required". Scenes exist since iOS 13, so the deployment target of iOS 15
+  is unaffected.
+
 ### Lifecycle
 
 - The window is created once iOS has resumed the app.

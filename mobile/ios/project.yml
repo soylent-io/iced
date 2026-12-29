@@ -30,6 +30,12 @@ targets:
         CFBundleDisplayName: iced
         CFBundleExecutable: $(EXECUTABLE_NAME)
         UILaunchScreen: {}
+        # The UIScene life cycle, which the iOS 27 SDK requires.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

@@ -1386,6 +1386,17 @@ impl Fling {
     }
 }
 
+/// Whether a finger `moved` past [`touch::TAP_SLOP`] along the axes a
+/// scrollable can follow.
+fn is_past_slop(moved: Vector, direction: Direction, bounds: Rectangle, content: Size) -> bool {
+    let x = direction.horizontal().is_some() && content.width > bounds.width;
+    let y = direction.vertical().is_some() && content.height > bounds.height;
+
+    let moved = Vector::new(if x { moved.x } else { 0.0 }, if y { moved.y } else { 0.0 });
+
+    moved.x.hypot(moved.y) > touch::TAP_SLOP
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Interaction {
     None,
@@ -3305,21 +3316,7 @@ impl State {
 
                 // Only movement this scrollable can follow turns into a scroll;
                 // any other is left to an enclosing one
-                let moved = position - origin;
-                let moved = Vector::new(
-                    if direction.horizontal().is_some() && content.width > bounds.width {
-                        moved.x
-                    } else {
-                        0.0
-                    },
-                    if direction.vertical().is_some() && content.height > bounds.height {
-                        moved.y
-                    } else {
-                        0.0
-                    },
-                );
-
-                if moved.x.hypot(moved.y) <= touch::TAP_SLOP {
+                if !is_past_slop(position - origin, direction, bounds, content) {
                     return update;
                 }
 
@@ -3466,7 +3463,13 @@ impl State {
                             scroll_box_touched_at.y - cursor_position.y,
                         );
 
-                        let offsets = (self.offset_x, self.offset_y);
+                        let offsets = |state: &Self| {
+                            (
+                                state.offset_x.absolute(bounds.width, content.width),
+                                state.offset_y.absolute(bounds.height, content.height),
+                            )
+                        };
+                        let before = offsets(self);
 
                         self.scroll(direction.align(delta), bounds, content);
 
@@ -3475,8 +3478,8 @@ impl State {
                         // Past the slop, the content moves under the finger:
                         // it loses the finger, as it would to a captured press
                         let lose = origin.is_some_and(|origin| {
-                            cursor_position.distance(origin) > touch::TAP_SLOP
-                        }) && offsets != (self.offset_x, self.offset_y);
+                            is_past_slop(cursor_position - origin, direction, bounds, content)
+                        }) && before != offsets(self);
 
                         if lose {
                             update.cancel_touch = Some((id, cursor_position));

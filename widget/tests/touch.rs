@@ -370,3 +370,64 @@ fn long_press_in_text_editor_selects_word_and_pastes() {
 
     assert_eq!(simulator.into_messages().last(), Some(pasted));
 }
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fling {
+    Scrolled(f32),
+    Pressed,
+}
+
+/// Redraws `after` the current time and returns the offset the scrollable
+/// reported last, if any.
+fn offset_after(
+    simulator: &mut Simulator<'_, Fling, Theme, Renderer>,
+    after: Duration,
+) -> Option<f32> {
+    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
+        Instant::now() + after,
+    ))]);
+
+    simulator
+        .drain()
+        .filter_map(|message| match message {
+            Fling::Scrolled(offset) => Some(offset),
+            Fling::Pressed => None,
+        })
+        .last()
+}
+
+#[test]
+fn swipe_flings_and_a_tap_stops_it() {
+    let mut simulator = simulate(
+        scrollable(column![
+            button("Press").on_press(Fling::Pressed).height(200),
+            space().height(5000)
+        ])
+        .on_scroll(|scroll| Fling::Scrolled(scroll.viewport.absolute_offset().y))
+        .width(Length::Fill)
+        .height(300),
+    );
+    let from = Point::new(50.0, 100.0);
+
+    // A swipe of 100 pixels in 20 ms; the finger lifts while moving
+    let _ = simulator.press_finger(from);
+
+    for step in 1..=5 {
+        std::thread::sleep(Duration::from_millis(4));
+        let _ = simulator.move_finger(from - Vector::new(0.0, 20.0 * step as f32));
+    }
+
+    let _ = simulator.lift_finger();
+    let dragged = simulator.drain().count();
+
+    let flung = offset_after(&mut simulator, Duration::from_millis(200)).expect("It flings");
+
+    assert!(dragged > 0);
+    assert!(flung > 150.0, "it flings past the drag: {flung}");
+
+    // A tap stops the fling without pressing the button
+    let _ = simulator.tap(from);
+
+    assert_eq!(offset_after(&mut simulator, Duration::from_millis(400)), None);
+    assert_eq!(simulator.into_messages().count(), 0, "no press");
+}

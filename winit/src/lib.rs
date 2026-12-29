@@ -235,7 +235,9 @@ where
             // On Android, winit redraws before `AboutToWait`: handle the input
             // of this iteration first, or the frame lags behind the finger
             #[cfg(any(target_os = "android", iced_check_android))]
-            if matches!(event, winit::event::WindowEvent::RedrawRequested) {
+            if !matches!(event, winit::event::WindowEvent::RedrawRequested) {
+                self.lifecycle.input();
+            } else if self.lifecycle.take_input() {
                 self.process_event(
                     event_loop,
                     Event::EventLoopAwakened(winit::event::Event::AboutToWait),
@@ -273,6 +275,9 @@ where
             event_loop: &winit::event_loop::ActiveEventLoop,
             action: Action<Message>,
         ) {
+            #[cfg(any(target_os = "android", iced_check_android))]
+            self.lifecycle.input();
+
             self.process_event(
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::UserEvent(action)),
@@ -289,6 +294,9 @@ where
         }
 
         fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            #[cfg(any(target_os = "android", iced_check_android))]
+            let _ = self.lifecycle.take_input();
+
             self.process_event(
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::AboutToWait),

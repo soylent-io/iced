@@ -196,6 +196,7 @@ pub struct Lifecycle {
     resumed: bool,
     has_window: bool,
     pending: VecDeque<Control>,
+    has_input: bool,
 }
 
 impl Default for Lifecycle {
@@ -211,6 +212,7 @@ impl Lifecycle {
             resumed: false,
             has_window: false,
             pending: VecDeque::new(),
+            has_input: false,
         }
     }
 
@@ -243,6 +245,18 @@ impl Lifecycle {
     /// Marks the event loop as resumed: surfaces can be created now.
     pub fn resume(&mut self) {
         self.resumed = true;
+    }
+
+    /// Notes input that `AboutToWait` handles.
+    #[cfg_attr(not(any(target_os = "android", iced_check_android)), allow(dead_code))]
+    pub fn input(&mut self) {
+        self.has_input = true;
+    }
+
+    /// Whether there was input since the last call.
+    #[cfg_attr(not(any(target_os = "android", iced_check_android)), allow(dead_code))]
+    pub fn take_input(&mut self) -> bool {
+        std::mem::take(&mut self.has_input)
     }
 
     /// Takes the next [`Control`] deferred until resume, if any.
@@ -309,6 +323,19 @@ mod tests {
         let (control, mut receiver) = create_window();
         assert!(lifecycle.filter(control).is_none());
         assert!(receiver.try_recv().is_err(), "open is cancelled");
+    }
+
+    #[test]
+    fn input_is_taken_once() {
+        let mut lifecycle = Lifecycle::new(true);
+
+        assert!(!lifecycle.take_input());
+
+        lifecycle.input();
+        lifecycle.input();
+
+        assert!(lifecycle.take_input());
+        assert!(!lifecycle.take_input());
     }
 
     #[test]

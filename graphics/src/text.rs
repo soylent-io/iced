@@ -206,48 +206,54 @@ pub fn font_system() -> &'static RwLock<FontSystem> {
 /// `android-emoji` feature, a bundled COLRv0 font takes its place.
 #[cfg(target_os = "android")]
 fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
+    let mut fonts = Vec::new();
     let mut has_emoji = false;
 
-    let fonts: Vec<_> = ["/system/fonts", "/product/fonts"]
+    let paths = ["/system/fonts", "/product/fonts"]
         .into_iter()
         .filter_map(|dir| std::fs::read_dir(dir).ok())
         .flatten()
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            let extension = path.extension()?.to_str()?;
+        .filter_map(|entry| Some(entry.ok()?.path()));
 
-            if !["ttf", "otf", "ttc", "otc"]
-                .iter()
-                .any(|font| extension.eq_ignore_ascii_case(font))
-            {
-                return None;
+    for path in paths {
+        let is_font = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["ttf", "otf", "ttc", "otc"]
+                    .iter()
+                    .any(|font| extension.eq_ignore_ascii_case(font))
+            });
+
+        if !is_font {
+            continue;
+        }
+
+        if path.to_string_lossy().contains("Emoji") {
+            let is_drawable = std::fs::File::open(&path)
+                .and_then(|mut file| is_drawable_emoji(&mut file))
+                .unwrap_or(false);
+
+            if !is_drawable {
+                log::info!("Skipping emoji font {}", path.display());
+                continue;
             }
 
-            if path.file_name()?.to_str()?.contains("Emoji") {
-                let mut file = std::fs::File::open(&path).ok()?;
+            has_emoji = true;
+        }
 
-                if !is_drawable_emoji(&mut file).unwrap_or(false) {
-                    log::info!("Skipping emoji font {}", path.display());
-                    return None;
-                }
-
-                has_emoji = true;
-            }
-
-            Some(cosmic_text::fontdb::Source::File(path))
-        })
-        .collect();
+        fonts.push(cosmic_text::fontdb::Source::File(path));
+    }
 
     // Before the symbol fonts, which have some emoji in black and white
     #[cfg(feature = "android-emoji")]
     if !has_emoji {
         log::info!("Using the bundled Twemoji font for emoji");
 
-        return std::iter::once(cosmic_text::fontdb::Source::Binary(Arc::new(TWEMOJI)))
-            .chain(fonts)
-            .collect();
+        fonts.insert(0, cosmic_text::fontdb::Source::Binary(Arc::new(TWEMOJI)));
     }
 
+    #[cfg(not(feature = "android-emoji"))]
     let _ = has_emoji;
 
     fonts

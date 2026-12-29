@@ -73,6 +73,8 @@ objc2-ui-kit.features = [
     "UICommand",
     "UIContentSizeCategory",
     "UIEvent",
+    "UIFont",
+    "UIFontDescriptor",
     "UIGeometry",
     "UIInterface",
     "UIKey",

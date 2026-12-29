@@ -88,7 +88,8 @@ pub(crate) fn scale_factor(window: &winit::window::Window) -> f64 {
 
 /// The scale factor of a window after winit reported `scale_factor` for it.
 ///
-/// On Android, winit reports configuration changes this way.
+/// On Android, winit reports every configuration change this way, also a
+/// font scale change; [`text_size_changed`] picks that up.
 pub(crate) fn rescaled(scale_factor: f64) -> f64 {
     #[cfg(target_os = "android")]
     {

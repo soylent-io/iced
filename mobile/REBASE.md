@@ -107,6 +107,7 @@ Drop each one once upstream has its own fix.
 | File | Fix |
 |---|---|
 | `vello_cpu/src/layer.rs` | No `.as_slice()` before `.iter()` in `Item::Group`; clippy 1.101 flags it. |
+| `wgpu/src/layer.rs` | `#[allow(clippy::default_constructed_unit_structs)]` on the image batch, a unit struct without the `image` feature (iOS builds). |
 | `.github/workflows/test.yml` | `fail-fast: false`, so a failing beta job doesn't cancel stable and 1.93. |
 
 ## winit fork

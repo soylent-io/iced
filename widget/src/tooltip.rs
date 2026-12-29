@@ -206,29 +206,22 @@ where
             }
             (
                 Event::Touch(
-                    touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
-                ),
-                State::Pressed { finger, .. },
-            ) if id == finger => {
-                *state = State::Idle;
-            }
-            (
-                Event::Touch(
                     touch::Event::FingerLifted { id, position }
                     | touch::Event::FingerLost { id, position },
                 ),
-                State::Open {
-                    finger: Some(finger),
-                    ..
-                },
-            ) if id == finger => {
+                _,
+            ) if state.finger() == Some(*id) => {
+                let was_open = matches!(state, State::Open { .. });
                 *state = State::Idle;
-                shell.invalidate_overlay();
-                shell.request_redraw();
+
+                if was_open {
+                    shell.invalidate_overlay();
+                    shell.request_redraw();
+                }
 
                 // The long press was for the tooltip: the content loses the
                 // finger instead of seeing it lift
-                if let Event::Touch(touch::Event::FingerLifted { .. }) = event {
+                if was_open && let Event::Touch(touch::Event::FingerLifted { .. }) = event {
                     self.content.update(
                         &mut tree.children[0],
                         &Event::Touch(touch::Event::FingerLost {
@@ -265,9 +258,8 @@ where
         }
 
         if let Event::Mouse(_) | Event::Window(window::Event::RedrawRequested(_)) = event
-            && !state.is_touch()
+            && state.finger().is_none()
         {
-            let state = tree.state.downcast_mut::<State>();
             let now = Instant::now();
             let cursor_position = cursor.position_over(layout.bounds());
 
@@ -327,9 +319,10 @@ where
                         shell.request_redraw();
                     }
                 }
+                // A finger drives the tooltip
                 (State::Open { .. }, Some(_))
                 | (&State::Idle, None)
-                | (State::Pressed { .. }, _) => (),
+                | (State::Pressed { .. }, _) => {}
             }
         }
 
@@ -509,16 +502,13 @@ enum State {
 }
 
 impl State {
-    /// Whether a finger drives the tooltip, not the mouse.
-    fn is_touch(&self) -> bool {
-        matches!(
-            self,
-            Self::Pressed { .. }
-                | Self::Open {
-                    finger: Some(_),
-                    ..
-                }
-        )
+    /// The finger that drives the tooltip, if not the mouse.
+    fn finger(&self) -> Option<touch::Finger> {
+        match self {
+            Self::Pressed { finger, .. } => Some(*finger),
+            Self::Open { finger, .. } => *finger,
+            Self::Idle | Self::Hovered { .. } => None,
+        }
     }
 }
 

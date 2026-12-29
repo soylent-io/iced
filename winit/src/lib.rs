@@ -642,6 +642,11 @@ async fn run_instance<P>(
                 make_visible,
                 on_open,
             } => {
+                // Known once resumed; before the first renderer
+                if let Some(text_size) = platform::text_size_changed() {
+                    renderer_settings.text_size = platform::text_size(text_size);
+                }
+
                 if compositor.is_none() {
                     let (compositor_sender, compositor_receiver) = oneshot::channel();
 

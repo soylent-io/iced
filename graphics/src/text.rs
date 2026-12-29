@@ -279,6 +279,12 @@ fn is_drawable_emoji(font: &mut (impl std::io::Read + std::io::Seek)) -> std::io
     }
 
     let count = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+
+    // A damaged header
+    if count > 256 {
+        return Ok(false);
+    }
+
     let mut offsets = vec![0; count as usize * 4];
     font.read_exact(&mut offsets)?;
 
@@ -307,23 +313,26 @@ fn is_drawable_face(
     let mut directory = vec![0; usize::from(tables) * 16];
     font.read_exact(&mut directory)?;
 
-    for record in directory.as_chunks::<16>().0 {
-        match &record[..4] {
-            b"CBDT" | b"sbix" => return Ok(true),
-            b"COLR" => {
-                let offset = u32::from_be_bytes([record[8], record[9], record[10], record[11]]);
+    let records = directory.as_chunks::<16>().0;
 
-                let mut version = [0; 2];
-                let _ = font.seek(SeekFrom::Start(u64::from(offset)))?;
-                font.read_exact(&mut version)?;
-
-                return Ok(version == [0, 0]);
-            }
-            _ => {}
-        }
+    if records
+        .iter()
+        .any(|record| matches!(&record[..4], b"CBDT" | b"sbix"))
+    {
+        return Ok(true);
     }
 
-    Ok(false)
+    let Some(colr) = records.iter().find(|record| &record[..4] == b"COLR") else {
+        return Ok(false);
+    };
+
+    let offset = u32::from_be_bytes([colr[8], colr[9], colr[10], colr[11]]);
+
+    let mut version = [0; 2];
+    let _ = font.seek(SeekFrom::Start(u64::from(offset)))?;
+    font.read_exact(&mut version)?;
+
+    Ok(version == [0, 0])
 }
 
 /// Returns the font files of the available fonts of CoreText.

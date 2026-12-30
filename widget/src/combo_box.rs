@@ -502,6 +502,13 @@ where
             }
 
             internal.filter(&self.state.options, &value);
+            internal.hovered_option = Some(0);
+
+            if let Some(on_option_hovered) = &mut self.on_option_hovered
+                && let Some(option) = internal.filtered_options.first()
+            {
+                shell.publish(on_option_hovered(option.clone()));
+            }
         }
 
         let is_focused = internal.editor.input.is_focused();
@@ -510,13 +517,12 @@ where
             if !was_focused {
                 internal.editor.input.overwrite("");
                 internal.filtered_options = self.state.options.clone();
+                internal.hovered_option = Some(0);
 
-                if let Some(on_option_hovered) = &mut self.on_option_hovered {
-                    let hovered_option = internal.hovered_option.unwrap_or(0);
-
-                    if let Some(option) = internal.filtered_options.get(hovered_option) {
-                        shell.publish(on_option_hovered(option.clone()));
-                    }
+                if let Some(on_option_hovered) = &mut self.on_option_hovered
+                    && let Some(option) = internal.filtered_options.first()
+                {
+                    shell.publish(on_option_hovered(option.clone()));
                 }
             }
 

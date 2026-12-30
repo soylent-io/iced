@@ -109,6 +109,7 @@ Drop each one once upstream has its own fix.
 | `vello_cpu/src/layer.rs` | No `.as_slice()` before `.iter()` in `Item::Group`; clippy 1.101 flags it. |
 | `wgpu/src/layer.rs` | `#[allow(clippy::default_constructed_unit_structs)]` on the image batch, a unit struct without the `image` feature (iOS builds). |
 | `.github/workflows/test.yml` | `fail-fast: false`, so a failing beta job doesn't cancel stable and 1.93. |
+| `graphics`, `vello_cpu`, `wgpu` `src/text.rs`, `Cargo.toml` | Stem darkening on Apple targets, as in `upstream/text-stem-darkening`; `cryoglyph` from soylent-io/cryoglyph `feature/text-gamma`. Take upstream's once merged. |
 
 ## winit fork
 

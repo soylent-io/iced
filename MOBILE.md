@@ -139,6 +139,7 @@ us six open PRs on iced-rs/iced, so further ones wait for a slot.
 | Fix clippy 1.101 lints | `upstream/clippy-1.101` | `master` | [#3598](https://github.com/iced-rs/iced/pull/3598), open |
 | Escape closes an open `pick_list` (Back stays in the fork) | `upstream/pick-list-escape` | `master` | branch pushed (098220e3d), waits for a free PR slot |
 | Keep the known system theme when a new window has none (fixes #3540) | `upstream/keep-system-theme` | `master` | branch ready (b1edc1208), waits for a free PR slot |
+| Darken glyph stems like native macOS text | `upstream/text-stem-darkening` | `master` | PR queued (e141efcd4), after the soylent-io/cryoglyph `feature/text-gamma` PR to iced-rs/cryoglyph |
 
 winit, for the commits on soylent-io/winit `mobile`:
 

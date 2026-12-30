@@ -401,6 +401,26 @@ pub fn to_color(color: Color) -> cosmic_text::Color {
     cosmic_text::Color::rgba(r, g, b, a)
 }
 
+/// Whether glyph stems are darkened, as native text is on Apple platforms.
+pub const STEM_DARKENING: bool = cfg!(target_vendor = "apple");
+
+/// Returns the stem darkening of some text, given its size in physical pixels
+/// and its color, to match the weight of native text on Apple platforms.
+///
+/// Glyph coverage grows by this amount times its gradient. Light text is
+/// darkened more, as it looks thinner on dark backgrounds. It is zero unless
+/// [`STEM_DARKENING`] is set.
+pub fn stem_darkening(size: f32, color: Color) -> f32 {
+    if !STEM_DARKENING {
+        return 0.0;
+    }
+
+    // Luma of the sRGB-encoded color
+    let luma = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+
+    (size * (0.008 + 0.015 * luma)).min(1.0)
+}
+
 /// Returns the ideal hint factor given the size and scale factor of some text.
 pub fn hint_factor(_size: Pixels, _scale_factor: Option<f32>) -> Option<f32> {
     // TODO: Fix hinting in `cosmic-text`

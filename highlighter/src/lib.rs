@@ -242,22 +242,59 @@ static FAMILIES: LazyLock<Vec<(parsing::Scope, Code)>> = LazyLock::new(|| {
     .collect()
 });
 
+/// The punctuation scopes that delimit a comment or a string.
+static DELIMITERS: LazyLock<[parsing::Scope; 2]> = LazyLock::new(|| {
+    [
+        "punctuation.definition.comment",
+        "punctuation.definition.string",
+    ]
+    .map(|name| parsing::Scope::new(name).expect("delimiter scope is valid"))
+});
+
 /// Classifies the scope stack of a highlighted region.
 ///
 /// The stack is walked from the most specific scope (last) to the
 /// least specific (first); the first scope that matches a family
 /// determines the class. If no scope matches, the region is
 /// classified as [`Code::Other`].
+///
+/// A comment marker or quote takes the class of the scope it delimits if
+/// that is a comment, string, constant or invalid region, and is
+/// [`Code::Punctuation`] otherwise.
 fn scope_from_stack(stack: &[parsing::Scope]) -> Code {
+    let mut is_delimiter = false;
+
     for scope in stack.iter().rev() {
+        // A comment marker or quote takes the class of what it delimits
+        if DELIMITERS
+            .iter()
+            .any(|delimiter| delimiter.is_prefix_of(*scope))
+        {
+            is_delimiter = true;
+            continue;
+        }
+
         for (family, class) in FAMILIES.iter() {
             if family.is_prefix_of(*scope) {
-                return *class;
+                let inherits = matches!(
+                    class,
+                    Code::Comment | Code::String | Code::Constant | Code::Invalid
+                );
+
+                return if inherits || !is_delimiter {
+                    *class
+                } else {
+                    Code::Punctuation
+                };
             }
         }
     }
 
-    Code::Other
+    if is_delimiter {
+        Code::Punctuation
+    } else {
+        Code::Other
+    }
 }
 
 struct ScopeRangeIterator {
@@ -378,11 +415,61 @@ mod tests {
 
         assert_eq!(scope_from_stack(&stack(&names)), Code::Constant);
 
-        // A comment marker is punctuation, even inside a comment.
+        // Comment markers and quotes belong to what they delimit.
         let names = [
             "source.rust",
             "comment.line",
             "punctuation.definition.comment",
+        ];
+
+        assert_eq!(scope_from_stack(&stack(&names)), Code::Comment);
+
+        let names = [
+            "source.rust",
+            "string.quoted.double",
+            "punctuation.definition.string.begin",
+        ];
+
+        assert_eq!(scope_from_stack(&stack(&names)), Code::String);
+
+        // A quoted symbol is a constant, quotes included.
+        let names = [
+            "source.rust",
+            "constant.other.symbol",
+            "punctuation.definition.string.begin",
+        ];
+
+        assert_eq!(scope_from_stack(&stack(&names)), Code::Constant);
+
+        // A delimiter of something else stays punctuation.
+        let names = [
+            "source.rust",
+            "keyword.other",
+            "punctuation.definition.string.begin",
+        ];
+
+        assert_eq!(scope_from_stack(&stack(&names)), Code::Punctuation);
+
+        // A delimiter of a keyword inside a comment is punctuation.
+        let names = [
+            "source.rust",
+            "comment.block",
+            "keyword.other",
+            "punctuation.definition.string.begin",
+        ];
+
+        assert_eq!(scope_from_stack(&stack(&names)), Code::Punctuation);
+
+        // A delimiter outside of anything known stays punctuation.
+        let names = ["source.rust", "punctuation.definition.string.begin"];
+
+        assert_eq!(scope_from_stack(&stack(&names)), Code::Punctuation);
+
+        // Other punctuation stays punctuation.
+        let names = [
+            "source.rust",
+            "meta.block",
+            "punctuation.section.block.begin",
         ];
 
         assert_eq!(scope_from_stack(&stack(&names)), Code::Punctuation);

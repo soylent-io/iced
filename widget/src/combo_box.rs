@@ -457,12 +457,17 @@ where
     fn diff(&mut self, tree: &mut widget::Tree) {
         let state = tree.state.downcast_mut::<Internal<T, Renderer>>();
 
-        if state.version != self.state.version
-            || state.editor.selection.as_deref() != Some(&self.selection)
-        {
+        let selection_changed = state.editor.selection.as_deref() != Some(&self.selection);
+
+        if selection_changed {
             state.editor.input.overwrite(&self.selection);
             state.editor.selection = Some(self.selection.clone());
-            state.filter(&self.state.options, &self.selection);
+        }
+
+        if selection_changed || state.version != self.state.version {
+            let value = state.editor.input.value();
+
+            state.filter(&self.state.options, &value);
             state.version = self.state.version;
         }
     }

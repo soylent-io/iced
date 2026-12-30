@@ -725,6 +725,11 @@ impl editor::Editor for Editor {
             let mut font_system = text::font_system().write().expect("Write font system");
 
             let cursor = internal.editor.cursor();
+
+            // The old selection and history point into the replaced text
+            internal.editor.set_selection(cosmic_text::Selection::None);
+            internal.history = History::new();
+
             let buffer = buffer_mut_from_editor(&mut internal.editor);
 
             buffer.set_text(

@@ -419,7 +419,7 @@ impl State {
                             click.kind(),
                         )))
                     } else if self.focus.is_some() {
-                        self.focus = None;
+                        self.unfocus();
 
                         Some(Update::Unfocus)
                     } else {
@@ -519,7 +519,6 @@ impl State {
                     match binding {
                         Binding::Unfocus => {
                             state.unfocus();
-                            state.is_dragging = false;
 
                             Some(Update::Unfocus)
                         }
@@ -756,6 +755,7 @@ impl Focusable for State {
     fn unfocus(&mut self) {
         self.focus = None;
         self.is_menu_open = false;
+        self.is_dragging = false;
     }
 }
 

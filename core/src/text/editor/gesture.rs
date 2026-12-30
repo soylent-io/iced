@@ -3,6 +3,7 @@ use super::{Action, Edit, Editor, Focus, Selection, State, Update};
 use crate::mouse;
 use crate::time::Instant;
 use crate::touch;
+use crate::widget::operation::Focusable as _;
 use crate::{Padding, Point, Rectangle, Size, Vector};
 
 /// A finger pressed on the [`Editor`].
@@ -209,7 +210,7 @@ impl State {
                     self.outside_tap = None;
 
                     if self.touch.is_none() && self.focus.is_some() {
-                        self.focus = None;
+                        self.unfocus();
 
                         return Some(Update::Unfocus);
                     }

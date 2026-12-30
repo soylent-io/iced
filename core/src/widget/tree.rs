@@ -136,7 +136,7 @@ pub fn diff_children_custom_with_search<T>(
     }
 
     if current_children.is_empty() {
-        current_children.extend(new_children.iter().map(new_state));
+        current_children.extend(new_children.iter().map(&new_state));
 
         // TODO: Merge loop with extend logic (?)
         for (child_state, new) in current_children.iter_mut().zip(new_children.iter_mut()) {
@@ -145,6 +145,8 @@ pub fn diff_children_custom_with_search<T>(
 
         return;
     }
+
+    let same_length = current_children.len() == new_children.len();
 
     let first_maybe_changed = maybe_changed(0);
     let last_maybe_changed = maybe_changed(current_children.len() - 1);
@@ -173,7 +175,11 @@ pub fn diff_children_custom_with_search<T>(
         let last_maybe_changed = maybe_changed(current_children.len() - 1);
 
         if !first_maybe_changed && last_maybe_changed {
-            current_children.extend(new_children[current_children.len()..].iter().map(new_state));
+            current_children.extend(
+                new_children[current_children.len()..]
+                    .iter()
+                    .map(&new_state),
+            );
         } else {
             let difference_index = if first_maybe_changed {
                 0
@@ -188,13 +194,21 @@ pub fn diff_children_custom_with_search<T>(
                 new_children[difference_index
                     ..difference_index + (new_children.len() - current_children.len())]
                     .iter()
-                    .map(new_state),
+                    .map(&new_state),
             );
         }
     }
 
-    // TODO: Merge loop with extend logic (?)
-    for (child_state, new) in current_children.iter_mut().zip(new_children.iter_mut()) {
+    for (index, (child_state, new)) in current_children
+        .iter_mut()
+        .zip(new_children.iter_mut())
+        .enumerate()
+    {
+        // At the same length, a child that may have changed is replaced
+        if same_length && maybe_changed(index) {
+            *child_state = new_state(new);
+        }
+
         diff(child_state, new);
     }
 }

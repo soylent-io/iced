@@ -518,10 +518,10 @@ impl State {
 
                     match binding {
                         Binding::Unfocus => {
-                            state.focus = None;
+                            state.unfocus();
                             state.is_dragging = false;
 
-                            None
+                            Some(Update::Unfocus)
                         }
                         Binding::Copy => {
                             let selection = editor.copy()?;

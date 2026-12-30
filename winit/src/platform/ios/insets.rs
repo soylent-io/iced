@@ -1,5 +1,5 @@
 //! The insets of the iOS window: the safe area of winit's view and the
-//! on-screen keyboard, from its frame notifications.
+//! on-screen keyboard, from its notifications.
 #![allow(unsafe_code)]
 use crate::core::Padding;
 use crate::core::window::Insets;
@@ -11,7 +11,8 @@ use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSValue};
 use objc2_ui_kit::{
     NSValueUIGeometryExtensions, UICoordinateSpace, UIKeyboardFrameEndUserInfoKey,
-    UIKeyboardWillChangeFrameNotification, UIView,
+    UIKeyboardWillChangeFrameNotification, UIKeyboardWillHideNotification,
+    UIKeyboardWillShowNotification, UIView,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -19,44 +20,82 @@ use std::cell::Cell;
 use std::ptr::NonNull;
 
 thread_local! {
-    // The end frame of the keyboard, in screen coordinates.
-    static KEYBOARD: Cell<Option<CGRect>> = const { Cell::new(None) };
+    static KEYBOARD: Cell<Keyboard> = const {
+        Cell::new(Keyboard {
+            frame: None,
+            is_shown: false,
+        })
+    };
 }
 
-/// Observes the keyboard frame. The receiver gets a message when the keyboard
-/// inset may have changed.
+#[derive(Clone, Copy)]
+struct Keyboard {
+    // The end frame, in screen coordinates.
+    frame: Option<CGRect>,
+    is_shown: bool,
+}
+
+impl Keyboard {
+    /// The frame of the shown keyboard.
+    fn shown(self) -> Option<CGRect> {
+        self.frame.filter(|_| self.is_shown)
+    }
+}
+
+/// Observes the keyboard frame and visibility. The receiver gets a message when
+/// the keyboard inset may have changed.
 ///
 /// Call it once, on the main thread.
 pub fn keyboard_changes() -> mpsc::UnboundedReceiver<()> {
     let (sender, receiver) = mpsc::unbounded();
 
     if MainThreadMarker::new().is_none() {
-        log::warn!("Keyboard frame not observed: not on the main thread");
+        log::warn!("Keyboard not observed: not on the main thread");
         return receiver;
     }
 
-    // UIKit also posts it when the keyboard hides, with an end frame below
-    // the screen.
+    // SAFETY: the names are valid string constants.
+    let (will_change_frame, will_show, will_hide) = unsafe {
+        (
+            UIKeyboardWillChangeFrameNotification,
+            UIKeyboardWillShowNotification,
+            UIKeyboardWillHideNotification,
+        )
+    };
+
+    // A keyboard dismissed while it settles, as after a rotation, hides with
+    // its on-screen frame as end frame: only `WillHide` tells it hides.
     let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
         // SAFETY: the center passes a valid notification.
-        let frame = end_frame(unsafe { notification.as_ref() });
+        let notification = unsafe { notification.as_ref() };
+        let name = notification.name();
+        let mut keyboard = KEYBOARD.get();
 
-        if KEYBOARD.replace(frame) != frame {
+        if *name == *will_hide {
+            keyboard.is_shown = false;
+        } else {
+            keyboard.is_shown |= *name == *will_show;
+            keyboard.frame = end_frame(notification);
+        }
+
+        if KEYBOARD.replace(keyboard).shown() != keyboard.shown() {
             let _ = sender.unbounded_send(());
         }
     });
 
-    // SAFETY: without a queue, the block runs on the posting thread: UIKit
-    // posts keyboard notifications on the main thread. The center keeps the
-    // observer until removed.
-    let _ = unsafe {
-        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-            Some(UIKeyboardWillChangeFrameNotification),
-            None,
-            None,
-            &block,
-        )
-    };
+    for name in [will_change_frame, will_show, will_hide] {
+        // SAFETY: without a queue, the block runs on the posting thread: UIKit
+        // posts keyboard notifications on the main thread. The center keeps
+        // the observer until removed.
+        let _ = unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(name),
+                None,
+                None,
+                &block,
+            )
+        };
+    }
 
     receiver
 }
@@ -77,6 +116,7 @@ pub fn insets(window: &winit::window::Window) -> Option<Insets> {
     let safe_area = view.safeAreaInsets();
     let keyboard = KEYBOARD
         .get()
+        .shown()
         .map_or(0.0, |frame| keyboard_height(view, frame));
 
     Some(Insets {

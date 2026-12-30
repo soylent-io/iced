@@ -1,10 +1,10 @@
 use crate::core::alignment;
 use crate::core::text::Alignment;
-use crate::core::{Rectangle, Size, Transformation, Vector};
+use crate::core::{Color, Rectangle, Size, Transformation, Vector};
 use crate::graphics::cache;
 use crate::graphics::color;
 use crate::graphics::text::cache::{self as text_cache, Cache as BufferCache};
-use crate::graphics::text::{Editor, Paragraph, font_system, to_color};
+use crate::graphics::text::{self, Editor, Paragraph, font_system, to_color};
 use crate::nudge;
 
 use rustc_hash::FxHashMap;
@@ -128,9 +128,7 @@ impl Storage {
             );
 
             Group {
-                atlas: cryoglyph::TextAtlas::with_color_mode(
-                    device, queue, state, format, COLOR_MODE,
-                ),
+                atlas: new_atlas(device, queue, state, format),
                 version: 0,
                 should_trim: false,
                 handle: Arc::new(()),
@@ -278,8 +276,7 @@ pub struct Pipeline {
 impl Pipeline {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let cache = cryoglyph::Cache::new(device);
-        let atlas =
-            cryoglyph::TextAtlas::with_color_mode(device, queue, &cache, format, COLOR_MODE);
+        let atlas = new_atlas(device, queue, &cache, format);
 
         Pipeline {
             format,
@@ -428,6 +425,23 @@ impl State {
 
         self.prepare_layer = 0;
     }
+}
+
+fn new_atlas(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: &cryoglyph::Cache,
+    format: wgpu::TextureFormat,
+) -> cryoglyph::TextAtlas {
+    let mut atlas = cryoglyph::TextAtlas::with_color_mode(device, queue, cache, format, COLOR_MODE);
+
+    if text::STEM_DARKENING {
+        atlas.set_stem_darkening(Some(|size, color| {
+            text::stem_darkening(size, Color::from_rgb8(color.r(), color.g(), color.b()))
+        }));
+    }
+
+    atlas
 }
 
 fn prepare(

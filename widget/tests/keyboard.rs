@@ -101,3 +101,23 @@ fn typing_after_the_app_clears_a_backward_selection_does_not_panic() {
 
     assert_eq!(simulator.into_messages().last().as_deref(), Some("x"));
 }
+
+#[test]
+fn command_shift_z_redoes() {
+    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(field(""));
+
+    simulator.operate(&mut operation::focusable::focus(Id::new("input")));
+    let _ = simulator.typewrite("ab");
+    let _ = simulator.simulate([
+        press(
+            keyboard::Key::Character("z".into()),
+            keyboard::Modifiers::COMMAND,
+        ),
+        press(
+            keyboard::Key::Character("z".into()),
+            keyboard::Modifiers::COMMAND | keyboard::Modifiers::SHIFT,
+        ),
+    ]);
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("ab"));
+}

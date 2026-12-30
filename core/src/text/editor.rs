@@ -850,6 +850,7 @@ impl<Message> Binding<Message> {
             Some('x') if modifiers.command() => Some(Self::Cut),
             Some('v') if modifiers.command() && !modifiers.alt() => Some(Self::Paste),
             Some('a') if modifiers.command() => Some(Self::SelectAll),
+            Some('z') if modifiers.command() && modifiers.shift() => Some(Self::Redo),
             Some('z') if modifiers.command() => Some(Self::Undo),
             Some('y') if modifiers.command() => Some(Self::Redo),
             _ => None,

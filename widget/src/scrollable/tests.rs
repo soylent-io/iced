@@ -1213,3 +1213,46 @@ fn a_notch_taking_over_a_smooth_scroll_is_reported() {
 
     assert!(reports_the_wheel(&ui), "{:?}", ui.scrolls("list"));
 }
+
+#[test]
+fn a_notch_at_the_end_keeps_a_smooth_snap_following() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        Animation::Smooth,
+    ));
+    assert!(ui.frame(FRAME));
+
+    // A notch down from the end changes nothing; the list grows
+    ui.wheel(-1.0);
+    let mut ui = ui.rebuild(list(21_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset(), 20_700.0);
+}
+
+#[test]
+fn growing_after_a_run_undone_in_place_is_not_the_wheel() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    ui.wheel(-1.0);
+    ui.wheel(1.0);
+
+    ui.messages.clear();
+    let mut ui = ui.rebuild(list(21_000));
+    let _ = ui.settle(FRAME);
+
+    assert!(
+        ui.scrolls("list")
+            .iter()
+            .all(|scroll| scroll.source != Source::Wheel),
+        "{:?}",
+        ui.scrolls("list")
+    );
+}

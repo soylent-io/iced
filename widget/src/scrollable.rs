@@ -1275,7 +1275,8 @@ struct State {
     notified_animation: Option<Source>,
     /// Whether only the wheel drives the running animation.
     is_wheel_animation: bool,
-    /// The position of the running animation that was last drawn.
+    /// Where the running animation was last drawn, moved along by the jumps
+    /// that carried it.
     drawn: Point,
     last_scrolled: Option<Instant>,
     is_scrollbar_visible: bool,
@@ -2167,8 +2168,7 @@ impl State {
         if target.destination.x == current.x && target.destination.y == current.y {
             self.offset_x = target.x;
             self.offset_y = target.y;
-            self.target = None;
-            self.last_frame = None;
+            self.end_animation();
             return;
         }
 
@@ -2191,10 +2191,8 @@ impl State {
             return;
         };
 
-        // The destination is unchanged: keep the running segment, with the
-        // new offsets (e.g. a snap)
+        // The target is unchanged: keep the running segment as is
         if ongoing.destination == target.destination {
-            self.target = Some(target);
             return;
         }
 
@@ -2236,8 +2234,7 @@ impl State {
             // The new target is right on top of us: end the animation now
             self.offset_x = target.x;
             self.offset_y = target.y;
-            self.target = None;
-            self.last_frame = None;
+            self.end_animation();
             return;
         }
 
@@ -2285,8 +2282,7 @@ impl State {
             // offsets
             self.offset_x = target.x;
             self.offset_y = target.y;
-            self.target = None;
-            self.last_frame = None;
+            self.end_animation();
             return false;
         }
 
@@ -2390,6 +2386,11 @@ impl State {
     /// see [`State::jump`].
     fn cancel(&mut self) {
         self.fling = None;
+        self.end_animation();
+    }
+
+    /// Ends the running animation, if any, where it is.
+    fn end_animation(&mut self) {
         self.target = None;
         self.last_frame = None;
         self.is_wheel_animation = false;
@@ -2540,8 +2541,9 @@ impl State {
         (low + high) / 2.0
     }
 
-    /// Builds a [`Scroll`] notification for the current viewport, if it or a
-    /// new animation is not reported yet, and records that the user scrolled.
+    /// Builds a [`Scroll`] notification for the current viewport, if it, or
+    /// an animation new or taken over by another source, is not reported
+    /// yet, and records that the user scrolled.
     fn notify_scroll(&mut self, bounds: Rectangle, content: Size) -> Option<Scroll> {
         let notification = self.notify_viewport(bounds, content);
 
@@ -2552,11 +2554,12 @@ impl State {
         notification
     }
 
-    /// Builds a [`Scroll`] notification for the current viewport, if it or a
-    /// new animation is not reported yet, recording it so that it is not
-    /// reported again.
+    /// Builds a [`Scroll`] notification for the current viewport, if it, or
+    /// an animation new or taken over by another source, is not reported
+    /// yet, recording it so that it is not reported again.
     fn notify_viewport(&mut self, bounds: Rectangle, content: Size) -> Option<Scroll> {
         if content.width <= bounds.width && content.height <= bounds.height {
+            self.notified_animation = None;
             return None;
         }
 
@@ -2874,11 +2877,16 @@ impl State {
     /// Scrolls smoothly to the given [`Target`] for the given [`Source`],
     /// which takes over the animation unless its destination is unchanged.
     fn animate_to(&mut self, target: Target, bounds: Rectangle, content: Size, source: Source) {
-        if self.target.map(|ongoing| ongoing.destination) != Some(target.destination) {
-            self.source = Some(source);
+        match self.target {
+            // Keep the running segment, with the new offsets (e.g. a snap)
+            Some(ongoing) if ongoing.destination == target.destination => {
+                self.target = Some(target);
+            }
+            _ => {
+                self.source = Some(source);
+                self.scroll_smoothly_to(target, bounds, content, now());
+            }
         }
-
-        self.scroll_smoothly_to(target, bounds, content, now());
     }
 
     /// Moves to the given offsets at once, for the given [`Source`].
@@ -2920,16 +2928,23 @@ impl State {
             self.offset_y.absolute(bounds.height, content.height),
         );
 
-        // The offset and destination of an axis with the rest carried, unless
-        // it would go past an edge; an axis with nothing left keeps the
+        // The offset, destination and shift of an axis with the rest carried,
+        // unless it would go past an edge; an axis the jump leaves alone
+        // keeps going where it was, and one with nothing left keeps the
         // jump's offset (e.g. a snap)
-        let axis = |jumped: Option<Offset>, after: f32, rest: f32, viewport: f32, content: f32| {
-            let destination = after + rest;
+        let axis = |jumped: Option<Offset>,
+                    after: f32,
+                    drawn: f32,
+                    rest: f32,
+                    viewport: f32,
+                    content: f32| {
+            let from = if jumped.is_some() { after } else { drawn };
+            let destination = from + rest;
             let clamped = Self::clamp_offset(destination, viewport, content);
 
             ((destination - clamped).abs() < NOTHING_LEFT).then_some(match jumped {
-                Some(jumped) if rest.abs() < NOTHING_LEFT => (jumped, after),
-                _ => (Offset::Absolute(clamped), clamped),
+                Some(jumped) if rest.abs() < NOTHING_LEFT => (jumped, after, from - drawn),
+                _ => (Offset::Absolute(clamped), clamped, from - drawn),
             })
         };
 
@@ -2940,8 +2955,10 @@ impl State {
                 return None;
             }
 
-            let (x, destination_x) = axis(x, after.x, rest.x, bounds.width, content.width)?;
-            let (y, destination_y) = axis(y, after.y, rest.y, bounds.height, content.height)?;
+            let (x, destination_x, shift_x) =
+                axis(x, after.x, drawn.x, rest.x, bounds.width, content.width)?;
+            let (y, destination_y, shift_y) =
+                axis(y, after.y, drawn.y, rest.y, bounds.height, content.height)?;
 
             Some((
                 Target {
@@ -2949,7 +2966,7 @@ impl State {
                     y,
                     destination: Vector::new(destination_x, destination_y),
                 },
-                after - drawn,
+                Vector::new(shift_x, shift_y),
             ))
         });
 
@@ -3516,6 +3533,12 @@ impl State {
 
                 if let Some(notification) = notification {
                     update.scroll = Some(notification);
+                }
+
+                // A source that did not produce a notification must not be
+                // attributed to a later one
+                if !has_scrolled && self.target.is_none() {
+                    self.source = None;
                 }
 
                 let in_transaction = self.last_scrolled.is_some() || self.target.is_some();

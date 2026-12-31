@@ -503,6 +503,8 @@ where
 
             internal.filter(&self.state.options, &value);
             internal.hovered_option = Some(0);
+            // Show the first match
+            internal.menu = menu::State::default();
 
             if let Some(on_option_hovered) = &mut self.on_option_hovered
                 && let Some(option) = internal.filtered_options.first()
@@ -518,6 +520,7 @@ where
                 internal.editor.input.overwrite("");
                 internal.filtered_options = self.state.options.clone();
                 internal.hovered_option = Some(0);
+                internal.menu = menu::State::default();
 
                 if let Some(on_option_hovered) = &mut self.on_option_hovered
                     && let Some(option) = internal.filtered_options.first()

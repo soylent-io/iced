@@ -3125,7 +3125,8 @@ impl State {
     /// A wheel animation moves along: it is relative to the offsets set
     /// here, so that what it had left to go (e.g. a notch) is kept, and it
     /// keeps reporting [`Source::Wheel`], unless it does not keep the wheel
-    /// (i.e. [`Animation::Stop`]). Any other animation, and a fling, stops.
+    /// (i.e. [`Animation::Stop`]): then it stops, and an axis it has not
+    /// moved keeps its snap. Any other animation, and a fling, stops.
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
@@ -3201,14 +3202,14 @@ impl State {
 
         let before = self.motion(bounds, content);
 
-        // A stopped wheel keeps the base of an axis it has not moved (e.g. a
-        // snap to an end)
+        // A stopped wheel keeps a snapped base on an axis it has not moved,
+        // like a settled one
         if let Some((base_x, base_y)) = self.wheel_base {
-            if self.drawn.x.abs() < 0.5 {
+            if matches!(base_x, Offset::Relative(_)) && self.drawn.x.abs() < 0.5 {
                 self.offset_x = base_x;
             }
 
-            if self.drawn.y.abs() < 0.5 {
+            if matches!(base_y, Offset::Relative(_)) && self.drawn.y.abs() < 0.5 {
                 self.offset_y = base_y;
             }
         }

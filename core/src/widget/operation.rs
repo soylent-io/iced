@@ -148,8 +148,8 @@ pub enum Animation {
     Instant,
 
     /// Apply the change immediately, and stop any running animation,
-    /// including one the user started (e.g. a scrollable's wheel animation
-    /// or fling).
+    /// including one the user started (e.g. a scrollable's wheel animation,
+    /// which [`Animation::Instant`] keeps).
     Stop,
 
     /// Animate the change towards the new state.

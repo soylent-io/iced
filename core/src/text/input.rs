@@ -200,6 +200,7 @@ impl<R: text::Renderer> Input<R> {
         update: editor::Update<Message>,
         shell: &mut Shell<'_, Message>,
     ) -> Option<Edit> {
+        // The updates `apply_update` reports as an `Edit`
         fn has_edit<Message>(update: &editor::Update<Message>) -> bool {
             match update {
                 editor::Update::Action(action) => action.is_edit(),

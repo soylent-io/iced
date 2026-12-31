@@ -2159,7 +2159,9 @@ impl State {
 
         if destination == pending {
             // Against an edge, the wheel still stops a fling
-            if delta != Vector::ZERO {
+            if (delta.x != 0.0 && content.width > bounds.width)
+                || (delta.y != 0.0 && content.height > bounds.height)
+            {
                 self.fling = None;
             }
 
@@ -2251,7 +2253,7 @@ impl State {
         );
 
         // The current velocity along the largest dimension of the new segment,
-        // from the running one's along its own; none on an axis at an edge
+        // from the running one's along its own; none into an edge
         let ongoing = self
             .target
             .map_or(Vector::ZERO, |target| target.destination)
@@ -2261,16 +2263,33 @@ impl State {
         } else {
             ongoing.y
         };
-        let (along, is_stopped) = if new.x.abs() > new.y.abs() {
-            (ongoing.x, clamped.x != absolute.x)
+        let (along, absolute, clamped, viewport, length) = if new.x.abs() > new.y.abs() {
+            (
+                ongoing.x,
+                absolute.x,
+                clamped.x,
+                bounds.width,
+                content.width,
+            )
         } else {
-            (ongoing.y, clamped.y != absolute.y)
+            (
+                ongoing.y,
+                absolute.y,
+                clamped.y,
+                bounds.height,
+                content.height,
+            )
         };
-        let velocity = if is_stopped || ongoing_major == 0.0 {
+        let velocity = if ongoing_major == 0.0 {
             0.0
         } else {
             self.animated_velocity(now) * along / ongoing_major
         };
+        let end = (length - viewport).max(0.0);
+        let is_into_edge = absolute != clamped
+            || (clamped <= 0.0 && velocity < 0.0)
+            || (clamped >= end && velocity > 0.0);
+        let velocity = if is_into_edge { 0.0 } else { velocity };
 
         // The signed dimension with the largest magnitude, like Chromium's
         let max_dimension = if new.x.abs() > new.y.abs() {

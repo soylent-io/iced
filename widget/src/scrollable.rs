@@ -2070,7 +2070,7 @@ const FLING_STOP_VELOCITY: f32 = 20.0;
 /// The highest velocity (in pixels per second) of a finger, like Android's.
 const FLING_MAX_VELOCITY: f32 = 8000.0;
 
-/// How long (from the stop to the lift) and how fast (in pixels per second)
+/// How long (from the fling's last frame to the lift) and how fast (in pixels per second)
 /// a flick must be to carry on the fling it stopped, so that a finger that
 /// holds or nudges the list does not throw it.
 const FLING_CARRY_WINDOW: Duration = Duration::from_millis(300);
@@ -3187,7 +3187,9 @@ impl State {
     /// here, so that what it had left to go (e.g. a notch) is kept, and it
     /// keeps reporting [`Source::Wheel`], unless it does not keep the wheel
     /// (i.e. [`Animation::Stop`]): then it stops, and an axis it has not
-    /// moved keeps its snap. Any other animation, and a fling, stops.
+    /// moved keeps its snap. Any other animation, and a fling, stops; but a
+    /// jump that keeps the wheel and names no axis keeps a wheel animation
+    /// and a fling.
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
@@ -3202,8 +3204,12 @@ impl State {
         source: Source,
         keeps_wheel: bool,
     ) {
-        // Nothing to move: any motion the jump keeps goes on
-        if x.is_none() && y.is_none() && keeps_wheel {
+        // Nothing to move: the wheel or a fling goes on
+        if x.is_none()
+            && y.is_none()
+            && keeps_wheel
+            && (self.target.is_none() || self.wheel_base.is_some())
+        {
             return;
         }
 

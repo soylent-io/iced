@@ -144,7 +144,8 @@ pub enum Animation {
     /// Apply the change immediately.
     ///
     /// A widget may keep an animation the user started (e.g. a scrollable
-    /// keeps what a wheel notch has left to go).
+    /// keeps what a wheel notch has left to go, and a fling when nothing
+    /// moves).
     Instant,
 
     /// Apply the change immediately, and stop any running animation,

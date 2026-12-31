@@ -1653,3 +1653,18 @@ fn a_stop_that_moves_nothing_stops_a_fling() {
 
     assert!(is_still(&mut ui));
 }
+
+#[test]
+fn a_jump_that_moves_nothing_stops_a_smooth_scroll() {
+    let mut ui = Ui::new(list(200_000));
+    ui.operate(scroll_to(100_000.0, Animation::Smooth));
+    let _ = ui.frame(FRAME);
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset { x: None, y: None },
+        Animation::Instant,
+    ));
+
+    assert!(is_still(&mut ui));
+}

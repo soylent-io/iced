@@ -164,6 +164,14 @@ impl Ui {
         self.lift(position);
     }
 
+    /// Turns the wheel by the given lines with the cursor over the list.
+    fn wheel(&mut self, lines: f32) {
+        self.cursor = mouse::Cursor::Available(START);
+        self.send(Event::Mouse(mouse::Event::WheelScrolled {
+            delta: ScrollDelta::Lines { x: 0.0, y: lines },
+        }));
+    }
+
     fn scrolls(&self, id: &str) -> Vec<Scroll> {
         self.messages
             .iter()
@@ -797,11 +805,14 @@ fn mouse_does_not_fling() {
     assert_eq!(ui.offset(), 0.0);
 }
 
+/// The distance of a wheel notch.
+const NOTCH: f32 = WHEEL_PX_PER_LINE;
+
+/// The end of a 20 000 px list.
+const END: f32 = 20_000.0 - Ui::SIZE.height;
+
 #[test]
 fn jumping_keeps_the_rest_of_a_smooth_scroll() {
-    /// The distance of a wheel notch
-    const NOTCH: f32 = 120.0;
-
     let jumps: [(&dyn Fn(&mut Ui), f32); 2] = [
         (
             &|ui| {
@@ -833,10 +844,7 @@ fn jumping_keeps_the_rest_of_a_smooth_scroll() {
 
     for (jump, to) in jumps {
         let mut ui = Ui::new(list(20_000));
-        ui.cursor = mouse::Cursor::Available(START);
-        ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-            delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
-        }));
+        ui.wheel(-1.0);
         assert!(ui.frame(FRAME));
 
         let scrolled = ui.offset();
@@ -847,10 +855,7 @@ fn jumping_keeps_the_rest_of_a_smooth_scroll() {
     }
 
     let mut ui = Ui::new(list(20_000));
-    ui.cursor = mouse::Cursor::Available(START);
-    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
-    }));
+    ui.wheel(-1.0);
     assert!(ui.frame(FRAME));
     ui.operate(operation::scrollable::scroll_by(
         "list".into(),
@@ -863,19 +868,16 @@ fn jumping_keeps_the_rest_of_a_smooth_scroll() {
 }
 
 /// A list after a downward wheel notch has started to scroll.
-fn notched(height: u32) -> Ui {
-    let mut ui = Ui::new(list(height));
-    ui.cursor = mouse::Cursor::Available(START);
-    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
-    }));
+fn notched() -> Ui {
+    let mut ui = Ui::new(list(20_000));
+    ui.wheel(-1.0);
     assert!(ui.frame(FRAME));
     ui
 }
 
 #[test]
 fn a_snap_during_a_smooth_scroll_stays_snapped() {
-    let mut ui = notched(20_000);
+    let mut ui = notched();
     ui.operate(operation::scrollable::snap_to(
         "list".into(),
         RelativeOffset {
@@ -885,7 +887,7 @@ fn a_snap_during_a_smooth_scroll_stays_snapped() {
         Animation::Instant,
     ));
     let _ = ui.settle(FRAME);
-    assert_eq!(ui.offset(), 19_700.0);
+    assert_eq!(ui.offset(), END);
 
     // The content grows; the list follows its end
     let mut ui = ui.rebuild(list(30_000));
@@ -898,12 +900,12 @@ fn a_snap_during_a_smooth_scroll_stays_snapped() {
 
 #[test]
 fn a_jump_to_the_end_during_a_smooth_scroll_stays_there() {
-    let mut ui = notched(20_000);
+    let mut ui = notched();
     ui.operate(operation::scrollable::scroll_to(
         "list".into(),
         AbsoluteOffset {
             x: None,
-            y: Some(19_700.0),
+            y: Some(END),
         },
         Animation::Instant,
     ));
@@ -912,13 +914,13 @@ fn a_jump_to_the_end_during_a_smooth_scroll_stays_there() {
     let _ = ui.settle(FRAME);
 
     for scroll in ui.scrolls("list") {
-        assert!(scroll.viewport.absolute_offset().y >= 19_700.0 - 0.01);
+        assert!(scroll.viewport.absolute_offset().y >= END - 0.01);
     }
 }
 
 #[test]
 fn a_smooth_scroll_moved_by_a_jump_is_still_the_wheel() {
-    let mut ui = notched(20_000);
+    let mut ui = notched();
     ui.operate(operation::scrollable::scroll_to(
         "list".into(),
         AbsoluteOffset {
@@ -974,10 +976,7 @@ fn a_jump_to_the_start_stops_a_smooth_scroll_up() {
         },
         Animation::Instant,
     ));
-    ui.cursor = mouse::Cursor::Available(START);
-    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-        delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
-    }));
+    ui.wheel(1.0);
     assert!(ui.frame(FRAME));
 
     ui.operate(operation::scrollable::scroll_by(
@@ -996,34 +995,15 @@ fn a_jump_to_the_start_stops_a_smooth_scroll_up() {
 
 #[test]
 fn following_the_end_keeps_a_notch_up() {
-    // A list that follows the end of a streaming reply
-    let to_end = || {
-        operation::scrollable::snap_to(
-            "list".into(),
-            RelativeOffset {
-                x: None,
-                y: Some(1.0),
-            },
-            Animation::Instant,
-        )
-    };
-
-    let mut ui = Ui::new(list(20_000));
-    ui.operate(to_end());
-    let _ = ui.settle(FRAME);
-
-    ui.cursor = mouse::Cursor::Available(START);
-    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-        delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
-    }));
+    let mut ui = notched_up_at_the_end();
     assert!(ui.frame(FRAME));
-    let scrolled = 19_700.0 - ui.offset();
+    let scrolled = END - ui.offset();
 
     // A chunk arrives before the app sees the user scroll
     ui.operate(to_end());
     let _ = ui.settle(FRAME);
 
-    assert!((ui.offset() - (19_700.0 - 120.0 + scrolled)).abs() < 0.01);
+    assert!((ui.offset() - (END - NOTCH + scrolled)).abs() < 0.01);
 }
 
 fn to_end() -> impl Operation {
@@ -1038,22 +1018,19 @@ fn to_end() -> impl Operation {
 }
 
 /// A list at its end, after a notch up.
-fn notched_up_at_the_end(height: u32) -> Ui {
-    let mut ui = Ui::new(list(height));
+fn notched_up_at_the_end() -> Ui {
+    let mut ui = Ui::new(list(20_000));
     ui.operate(to_end());
     let _ = ui.settle(FRAME);
 
-    ui.cursor = mouse::Cursor::Available(START);
     ui.messages.clear();
-    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-        delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
-    }));
+    ui.wheel(1.0);
     ui
 }
 
 #[test]
 fn a_notch_is_reported_before_it_moves() {
-    let ui = notched_up_at_the_end(20_000);
+    let ui = notched_up_at_the_end();
 
     let scrolls = ui.scrolls("list");
     let [scroll] = scrolls.as_slice() else {
@@ -1061,7 +1038,7 @@ fn a_notch_is_reported_before_it_moves() {
     };
 
     assert_eq!(scroll.source, Source::Wheel);
-    assert_eq!(scroll.viewport.absolute_offset().y, 19_700.0);
+    assert_eq!(scroll.viewport.absolute_offset().y, END);
     assert_eq!(
         scroll.target.map(|target| target.destination.y),
         Some(19_580.0)
@@ -1070,7 +1047,7 @@ fn a_notch_is_reported_before_it_moves() {
 
 #[test]
 fn an_app_following_the_end_keeps_a_notch_up() {
-    let mut ui = notched_up_at_the_end(20_000);
+    let mut ui = notched_up_at_the_end();
 
     // The app snaps to the end on every chunk until it sees the user scroll
     let mut is_following = true;
@@ -1093,14 +1070,14 @@ fn an_app_following_the_end_keeps_a_notch_up() {
 
 #[test]
 fn a_snap_after_the_content_grew_keeps_the_notch() {
-    let ui = notched_up_at_the_end(20_000);
+    let ui = notched_up_at_the_end();
 
     // A chunk grows the list before the next frame, and the app snaps
     let mut ui = ui.rebuild(list(21_000));
     ui.operate(to_end());
     let _ = ui.settle(FRAME);
 
-    assert!((ui.offset() - (20_700.0 - 120.0)).abs() < 0.01);
+    assert!((ui.offset() - (20_700.0 - NOTCH)).abs() < 0.01);
 }
 
 #[test]
@@ -1117,10 +1094,7 @@ fn a_jump_drops_what_is_left_of_a_programmatic_scroll() {
     assert!(ui.frame(FRAME));
 
     // The user nudges the wheel, then the app jumps to the top
-    ui.cursor = mouse::Cursor::Available(START);
-    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
-        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
-    }));
+    ui.wheel(-1.0);
     ui.operate(operation::scrollable::scroll_to(
         "list".into(),
         AbsoluteOffset {
@@ -1131,5 +1105,5 @@ fn a_jump_drops_what_is_left_of_a_programmatic_scroll() {
     ));
     let _ = ui.settle(FRAME);
 
-    assert!(ui.offset() <= 120.0, "{}", ui.offset());
+    assert!(ui.offset() <= NOTCH, "{}", ui.offset());
 }

@@ -61,13 +61,6 @@ fn element(content_height: u32, viewport_height: u32) -> Scrollable<'static, Scr
 /// The [`Id`] of the [`element`] under test.
 const ELEMENT_ID: Id = Id::new("scrollable");
 
-/// Steps the given number of frames, keeping the real-time clock ahead of
-/// the synthetic frame timeline.
-///
-/// The `Simulator` timestamps wheel events with the real-time clock, so if
-/// the synthetic frame instants run ahead of it, a wheel event would be
-/// observed "in the past" of the animation's timeline. Sleeping for each
-/// frame guarantees the two timelines stay consistent.
 /// The vertical offsets of the notifications that moved the viewport.
 fn moved(simulator: Simulator<'_, Scroll>) -> Vec<f32> {
     simulator
@@ -81,6 +74,13 @@ fn moved(simulator: Simulator<'_, Scroll>) -> Vec<f32> {
         .collect()
 }
 
+/// Steps the given number of frames, keeping the real-time clock ahead of
+/// the synthetic frame timeline.
+///
+/// The `Simulator` timestamps wheel events with the real-time clock, so if
+/// the synthetic frame instants run ahead of it, a wheel event would be
+/// observed "in the past" of the animation's timeline. Sleeping for each
+/// frame guarantees the two timelines stay consistent.
 fn step_frames(simulator: &mut Simulator<'_, Scroll>, instant: &mut Instant, frames: usize) {
     for _ in 0..frames {
         *instant += FRAME;

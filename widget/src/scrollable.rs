@@ -1268,9 +1268,9 @@ struct State {
     interaction: Interaction,
     keyboard_modifiers: keyboard::Modifiers,
     last_notified: Option<Viewport>,
-    /// The destination of the animation when [`State::last_notified`] was
+    /// Whether an animation was running when [`State::last_notified`] was
     /// reported.
-    last_notified_destination: Option<Vector>,
+    was_animating_when_notified: bool,
     /// Whether only the wheel drives the running animation.
     is_wheel_animation: bool,
     last_scrolled: Option<Instant>,
@@ -1575,7 +1575,7 @@ impl Default for State {
             interaction: Interaction::None,
             keyboard_modifiers: keyboard::Modifiers::default(),
             last_notified: None,
-            last_notified_destination: None,
+            was_animating_when_notified: false,
             is_wheel_animation: false,
             last_scrolled: None,
             is_scrollbar_visible: true,
@@ -1758,6 +1758,9 @@ pub struct Scroll {
     pub source: Source,
 
     /// The [`Target`] of the scroll.
+    ///
+    /// A scroll that starts an animation is reported at once, before the
+    /// [`Viewport`] moves, so its `origin` may equal its `viewport`.
     pub target: Option<Target>,
 }
 
@@ -1948,6 +1951,10 @@ const WHEEL_PX_PER_LINE: f32 = 120.0;
 /// settles on the target at rest.
 const SMOOTH_SCROLL_BEZIER_X1: f32 = 0.42;
 const SMOOTH_SCROLL_BEZIER_X2: f32 = 0.58;
+
+/// The distance, in pixels, below which a smooth scroll has nothing left to
+/// go.
+const NOTHING_LEFT: f32 = 0.5;
 
 /// The divisor of the smooth scrolling animation duration, matching
 /// Chromium's.
@@ -2275,14 +2282,12 @@ impl State {
             return false;
         }
 
-        let bez = Self::smooth_scroll_progress(progress, self.segment.slope);
-        self.offset_x = Offset::Absolute(Self::clamp_offset(
-            self.segment.start.x + (target.destination.x - self.segment.start.x) * bez,
-            bounds.width,
-            content.width,
-        ));
+        // The segment may start past an edge after a jump
+        let position = self.animated_position(now);
+        self.offset_x =
+            Offset::Absolute(Self::clamp_offset(position.x, bounds.width, content.width));
         self.offset_y = Offset::Absolute(Self::clamp_offset(
-            self.segment.start.y + (target.destination.y - self.segment.start.y) * bez,
+            position.y,
             bounds.height,
             content.height,
         ));
@@ -2378,6 +2383,7 @@ impl State {
         self.fling = None;
         self.target = None;
         self.last_frame = None;
+        self.is_wheel_animation = false;
     }
 
     /// Clamps an absolute scroll offset to the range in which the given content
@@ -2558,17 +2564,13 @@ impl State {
             let unchanged =
                 |a: f32, b: f32| (a - b).abs() <= f32::EPSILON || (a.is_nan() && b.is_nan());
 
-            // A new animation is reported at once, before it moves, so that
-            // the application learns where the user is scrolling to
-            let is_new_destination = self
-                .target
-                .is_some_and(|target| Some(target.destination) != self.last_notified_destination);
-
             if last_notified.bounds == bounds
                 && last_notified.content == content
                 && unchanged(last_absolute_offset.x, current_absolute_offset.x)
                 && unchanged(last_absolute_offset.y, current_absolute_offset.y)
-                && !is_new_destination
+                // A new animation is reported at once, before it moves, so
+                // that the application learns where the user is scrolling to
+                && (self.target.is_none() || self.was_animating_when_notified)
             {
                 return None;
             }
@@ -2600,7 +2602,7 @@ impl State {
 
         let origin = self.last_notified;
         self.last_notified = Some(viewport);
-        self.last_notified_destination = self.target.map(|target| target.destination);
+        self.was_animating_when_notified = self.target.is_some();
 
         Some(Scroll {
             viewport,
@@ -2876,17 +2878,13 @@ impl State {
         content: Size,
         source: Source,
     ) {
-        // The wheel animation, and where it was last drawn in its own terms,
-        // since the layout may have changed since
-        let wheel = self
-            .target
-            .filter(|_| self.source == Some(Source::Wheel) && self.is_wheel_animation)
-            .zip(self.last_frame)
-            .map(|(target, last_frame)| (target, last_frame, self.animated_position(last_frame)));
-        let segment = self.segment;
-
-        self.cancel();
-        self.source = Some(source);
+        // The wheel run, and where it was last drawn in its own terms, since
+        // the layout may have changed since
+        let run = self
+            .is_wheel_run()
+            .then_some(self.target.zip(self.last_frame))
+            .flatten()
+            .map(|(target, last_frame)| (target, self.animated_position(last_frame)));
 
         if let Some(x) = x {
             self.offset_x = x;
@@ -2896,54 +2894,57 @@ impl State {
             self.offset_y = y;
         }
 
-        let Some((target, last_frame, drawn)) = wheel else {
-            return;
-        };
-
         let after = Point::new(
             self.offset_x.absolute(bounds.width, content.width),
             self.offset_y.absolute(bounds.height, content.height),
         );
-        let rest = target.destination - Vector::new(drawn.x, drawn.y);
 
-        if rest.x.abs() < 0.5 && rest.y.abs() < 0.5 {
-            return;
-        }
-
-        // The destination of the rest, if it stays within the content
-        let destination = |after: f32, rest: f32, viewport: f32, content: f32| {
-            let end = (content - viewport).max(0.0);
+        // The offset and destination of an axis with the rest carried, unless
+        // it would go past an edge; an axis with nothing left keeps the
+        // jump's offset (e.g. a snap)
+        let axis = |jumped: Option<Offset>, after: f32, rest: f32, viewport: f32, content: f32| {
             let destination = after + rest;
+            let clamped = Self::clamp_offset(destination, viewport, content);
 
-            (-0.5..=end + 0.5)
-                .contains(&destination)
-                .then(|| destination.clamp(0.0, end))
+            ((destination - clamped).abs() < NOTHING_LEFT).then_some(match jumped {
+                Some(jumped) if rest.abs() < NOTHING_LEFT => (jumped, clamped),
+                _ => (Offset::Absolute(clamped), clamped),
+            })
         };
 
-        let (Some(destination_x), Some(destination_y)) = (
-            destination(after.x, rest.x, bounds.width, content.width),
-            destination(after.y, rest.y, bounds.height, content.height),
-        ) else {
-            return;
-        };
+        let carried = run.and_then(|(target, drawn)| {
+            let rest = target.destination - Vector::new(drawn.x, drawn.y);
 
-        // An axis with nothing left keeps the jump's offset (e.g. a snap)
-        let offset = |jumped: Option<Offset>, rest: f32, destination: f32| match jumped {
-            Some(jumped) if rest.abs() < 0.5 => jumped,
-            _ => Offset::Absolute(destination),
-        };
+            if rest.x.abs() < NOTHING_LEFT && rest.y.abs() < NOTHING_LEFT {
+                return None;
+            }
 
-        self.target = Some(Target {
-            x: offset(x, rest.x, destination_x),
-            y: offset(y, rest.y, destination_y),
-            destination: Vector::new(destination_x, destination_y),
+            let (x, destination_x) = axis(x, after.x, rest.x, bounds.width, content.width)?;
+            let (y, destination_y) = axis(y, after.y, rest.y, bounds.height, content.height)?;
+
+            Some((
+                Target {
+                    x,
+                    y,
+                    destination: Vector::new(destination_x, destination_y),
+                },
+                after - drawn,
+            ))
         });
-        self.segment = Segment {
-            start: segment.start + (after - drawn),
-            ..segment
-        };
-        self.last_frame = Some(last_frame);
-        self.source = Some(Source::Wheel);
+
+        if let Some((target, shift)) = carried {
+            self.fling = None;
+            self.target = Some(target);
+            self.segment.start += shift;
+        } else {
+            self.cancel();
+            self.source = Some(source);
+        }
+    }
+
+    /// Whether the running animation is driven by the wheel alone.
+    fn is_wheel_run(&self) -> bool {
+        self.source == Some(Source::Wheel) && self.is_wheel_animation
     }
 
     /// Scrolls by the provided [`AbsoluteOffset`], with the given

@@ -150,7 +150,7 @@ impl<R: text::Renderer> Input<R> {
             .state
             .update(editor, event, bounds, self.padding, cursor, key_binding)?;
 
-        self.apply(update, shell)
+        self.apply_edit(update, shell)
     }
 
     /// Returns whether the edit menu of the [`Input`] is open.
@@ -190,7 +190,20 @@ impl<R: text::Renderer> Input<R> {
         let editor = self.secure.as_ref().unwrap_or(&self.editor);
         let update = self.state.menu_item(editor, item)?;
 
-        self.apply(update, shell)
+        self.apply_edit(update, shell)
+    }
+
+    /// Applies the update, returning an [`Edit`] only if the value changed
+    /// or text was pasted (e.g. not for an Undo with nothing to undo).
+    fn apply_edit<Message>(
+        &mut self,
+        update: editor::Update<Message>,
+        shell: &mut Shell<'_, Message>,
+    ) -> Option<Edit> {
+        let before = self.value();
+        let edit = self.apply(update, shell)?;
+
+        (edit.has_pasted || self.value() != before).then_some(edit)
     }
 
     fn apply<Message>(

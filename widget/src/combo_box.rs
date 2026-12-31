@@ -385,6 +385,22 @@ impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
         index.min(self.filtered_options.len().saturating_sub(1))
     }
 
+    /// Hovers the first filtered option, with the menu scrolled to it.
+    fn hover_first<Message>(
+        &mut self,
+        on_option_hovered: Option<&dyn Fn(T) -> Message>,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        self.hovered_option = Some(0);
+        self.menu = menu::State::default();
+
+        if let Some(on_option_hovered) = on_option_hovered
+            && let Some(option) = self.filtered_options.first()
+        {
+            shell.publish(on_option_hovered(option.clone()));
+        }
+    }
+
     fn filter(&mut self, options: &[T], value: &str) {
         self.option_matchers = build_matchers(options);
         self.filtered_options = search(options, &self.option_matchers, value)
@@ -502,15 +518,7 @@ where
             }
 
             internal.filter(&self.state.options, &value);
-            internal.hovered_option = Some(0);
-            // Show the first match
-            internal.menu = menu::State::default();
-
-            if let Some(on_option_hovered) = &mut self.on_option_hovered
-                && let Some(option) = internal.filtered_options.first()
-            {
-                shell.publish(on_option_hovered(option.clone()));
-            }
+            internal.hover_first(self.on_option_hovered.as_deref(), shell);
         }
 
         let is_focused = internal.editor.input.is_focused();
@@ -519,14 +527,7 @@ where
             if !was_focused {
                 internal.editor.input.overwrite("");
                 internal.filtered_options = self.state.options.clone();
-                internal.hovered_option = Some(0);
-                internal.menu = menu::State::default();
-
-                if let Some(on_option_hovered) = &mut self.on_option_hovered
-                    && let Some(option) = internal.filtered_options.first()
-                {
-                    shell.publish(on_option_hovered(option.clone()));
-                }
+                internal.hover_first(self.on_option_hovered.as_deref(), shell);
             }
 
             if let Event::Keyboard(keyboard::Event::KeyPressed {

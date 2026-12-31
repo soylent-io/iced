@@ -1344,3 +1344,65 @@ fn a_notch_up_follows_the_end_as_the_list_grows() {
     let _ = ui.settle(FRAME);
     assert_eq!(ui.offset(), END + 1000.0 - NOTCH);
 }
+
+#[test]
+fn a_snap_after_a_drawn_frame_and_growth_keeps_the_notch() {
+    let ui = notched_up_at_the_end();
+    let mut ui = ui;
+    assert!(ui.frame(FRAME));
+    let scrolled = END - ui.offset();
+
+    let mut ui = ui.rebuild(list(21_000));
+    ui.operate(to_end());
+    let _ = ui.settle(FRAME);
+
+    let expected = END + 1000.0 - NOTCH + scrolled;
+    assert!(
+        (ui.offset() - expected).abs() < 0.01,
+        "{} != {expected}",
+        ui.offset()
+    );
+}
+
+#[test]
+fn a_smooth_snap_over_a_notch_past_the_end_does_not_go_back() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(END - 200.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    // A notch down, then the app jumps close to the end
+    ui.wheel(-1.0);
+    assert!(ui.frame(FRAME));
+    ui.operate(scroll_to(END - 50.0, Animation::Instant));
+
+    for _ in 0..4 {
+        let _ = ui.frame(FRAME);
+    }
+
+    let before = ui.offset();
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        Animation::Smooth,
+    ));
+    let _ = ui.frame(FRAME);
+
+    assert!(ui.offset() >= before - 0.01, "{} < {before}", ui.offset());
+}
+
+#[test]
+fn a_jump_leaving_a_notch_past_the_end_stops_it() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(END - 200.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    ui.wheel(-1.0);
+    assert!(ui.frame(FRAME));
+    ui.operate(to_end());
+
+    assert!(!ui.frame(FRAME));
+    assert_eq!(ui.offset(), END);
+}

@@ -1276,6 +1276,8 @@ struct State {
     /// The offsets a wheel animation is relative to: its segment and target
     /// are in pixels from them, so that an instant scroll moves it along.
     wheel_base: Option<(Offset, Offset)>,
+    /// Where the running animation was last drawn, in its coordinates.
+    drawn: Vector,
     last_scrolled: Option<Instant>,
     is_scrollbar_visible: bool,
     last_status: Option<Status>,
@@ -1580,6 +1582,7 @@ impl Default for State {
             last_notified: None,
             notified_animation: None,
             wheel_base: None,
+            drawn: Vector::ZERO,
             last_scrolled: None,
             is_scrollbar_visible: true,
             last_status: None,
@@ -2134,6 +2137,7 @@ impl State {
         let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
+            self.fling = None;
             return;
         }
 
@@ -2182,6 +2186,7 @@ impl State {
                 .max((target.destination.y - current.y).abs());
 
             self.target = Some(target);
+            self.drawn = current;
             self.segment = Segment {
                 start: Point::ORIGIN + current,
                 started: now,
@@ -2285,8 +2290,13 @@ impl State {
             return false;
         }
 
-        let position = self.animated_position(now) + self.wheel_origin(bounds, content);
-        let position = Self::clamp(position - Point::ORIGIN, bounds, content);
+        self.drawn = self.animated_position(now) - Point::ORIGIN;
+
+        let position = Self::clamp(
+            self.drawn + self.wheel_origin(bounds, content),
+            bounds,
+            content,
+        );
         self.offset_x = Offset::Absolute(position.x);
         self.offset_y = Offset::Absolute(position.y);
 
@@ -2408,7 +2418,7 @@ impl State {
         let target = self.target?;
 
         if self.wheel_base.is_none() {
-            return Some(target);
+            return Some(Target::new(target.x, target.y, bounds, content));
         }
 
         let destination = self.wheel_origin(bounds, content) + target.destination;
@@ -2432,6 +2442,7 @@ impl State {
 
         let origin = self.wheel_origin(bounds, content);
         self.segment.start -= origin;
+        self.drawn -= origin;
         self.target = self
             .target
             .map(|target| Target::absolute(target.destination - origin));
@@ -2444,9 +2455,14 @@ impl State {
             return;
         }
 
-        let target = self.absolute_target(bounds, content);
-        self.segment.start += self.wheel_origin(bounds, content);
-        self.target = target;
+        // Unclamped, so that the segment keeps its course; the next step
+        // retargets it within the edges
+        let origin = self.wheel_origin(bounds, content);
+        self.segment.start += origin;
+        self.drawn += origin;
+        self.target = self
+            .target
+            .map(|target| Target::absolute(target.destination + origin));
         self.wheel_base = None;
     }
 
@@ -2463,7 +2479,7 @@ impl State {
                         let end = Self::clamp_offset(origin + rest, viewport, content);
 
                         match base {
-                            Offset::Relative(_) if (end - origin).abs() < 0.5 => base,
+                            Offset::Relative(_) if end == origin => base,
                             _ => Offset::Absolute(end),
                         }
                     };
@@ -3033,7 +3049,7 @@ impl State {
         source: Source,
     ) {
         if let Some((base_x, base_y)) = self.wheel_base {
-            let scrolled = self.position(bounds, content) - self.wheel_origin(bounds, content);
+            let scrolled = self.drawn;
 
             // A jumped axis shows the jump, with what the wheel had left to
             // go still to come: at most what the wheel itself added, not what
@@ -3067,6 +3083,7 @@ impl State {
                 let shift = Vector::new(shift_x, shift_y);
 
                 self.segment.start += shift;
+                self.drawn += shift;
                 self.target = Some(Target::absolute(target.destination + shift));
 
                 let destination = Target::absolute(Vector::new(x, y));
@@ -3074,6 +3091,15 @@ impl State {
                 if Some(destination) != self.target {
                     self.retarget(destination, bounds, content, now());
                 }
+            }
+
+            // Nothing left to show, e.g. pushed against an edge
+            if self
+                .absolute_target(bounds, content)
+                .map(|target| target.destination)
+                == Some(self.position(bounds, content))
+            {
+                self.settle(bounds, content);
             }
 
             return;

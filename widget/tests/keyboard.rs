@@ -1,5 +1,6 @@
 //! Keyboard interaction of the text fields.
 use iced_test::{Simulator, selector, simulator};
+use iced_widget::core::text::editor::{Action, Edit, Motion};
 use iced_widget::core::widget::{Id, operation};
 use iced_widget::core::{Event, Point, Theme, event, keyboard, mouse};
 use iced_widget::text_editor::{self, Content};
@@ -137,4 +138,21 @@ fn single_line_input_ignores_the_mouse_wheel() {
         simulator.scroll(mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 }),
         event::Status::Ignored
     );
+}
+
+#[test]
+fn typing_after_undoing_a_selected_insert_does_not_panic() {
+    let mut content = Content::<Renderer>::new();
+
+    for action in [
+        Action::Edit(Edit::Insert('a')),
+        Action::Edit(Edit::Insert('b')),
+        Action::Select(Motion::Home),
+        Action::Edit(Edit::Undo),
+        Action::Edit(Edit::Insert('c')),
+    ] {
+        content.perform(action);
+    }
+
+    assert!(content.text().contains('c'));
 }

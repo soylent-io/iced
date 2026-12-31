@@ -464,6 +464,9 @@ impl editor::Editor for Editor {
                         }
                         Edit::Undo => {
                             if let Some(change) = internal.history.undo() {
+                                // The change may remove the selection anchor
+                                editor.set_selection(cosmic_text::Selection::None);
+
                                 let mut change = change.clone();
                                 change.reverse();
 
@@ -472,6 +475,8 @@ impl editor::Editor for Editor {
                         }
                         Edit::Redo => {
                             if let Some(change) = internal.history.redo() {
+                                editor.set_selection(cosmic_text::Selection::None);
+
                                 let _ = editor.apply_change(change);
                             }
                         }

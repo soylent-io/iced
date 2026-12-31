@@ -1477,3 +1477,56 @@ fn a_stopping_jump_ends_a_notch() {
     assert_eq!(ui.settle(FRAME), 0);
     assert_eq!(ui.offset(), 500.0);
 }
+
+/// The velocity of the fling after a second flick that lands once the first
+/// fling went for the given frames.
+fn second_flick(frames: usize, second: Vector) -> f32 {
+    let mut ui = Ui::new(list(200_000));
+    ui.flick(START, FLICK);
+
+    for _ in 0..frames {
+        let _ = ui.frame(FRAME);
+    }
+
+    ui.flick(START, second);
+    let _ = ui.frame(FRAME);
+    let before = ui.offset();
+    let _ = ui.frame(FRAME);
+
+    (ui.offset() - before) / (FRAME as f32 / 1000.0)
+}
+
+#[test]
+fn flicks_the_same_way_add_up() {
+    let first = second_flick(1_000, FLICK);
+    let second = second_flick(2, FLICK);
+
+    assert!(second > first * 1.6, "{second} vs {first}");
+}
+
+#[test]
+fn a_flick_the_other_way_carries_nothing() {
+    let back = Vector::new(0.0, -FLICK.y);
+    let alone = second_flick(1_000, back);
+    let after = second_flick(2, back);
+
+    assert!((after - alone).abs() < 1.0, "{after} vs {alone}");
+}
+
+#[test]
+fn flicks_add_up_to_a_limit() {
+    let mut ui = Ui::new(list(2_000_000));
+
+    for _ in 0..20 {
+        ui.flick(START, Vector::new(0.0, -200.0));
+    }
+
+    // The first frame also covers the time before the lift
+    let _ = ui.frame(FRAME);
+    let before = ui.offset();
+    let _ = ui.frame(FRAME);
+    let velocity = (ui.offset() - before) / (FRAME as f32 / 1000.0);
+
+    assert!(velocity <= FLING_MAX_CARRIED_VELOCITY, "{velocity}");
+    assert!(velocity > FLING_MAX_VELOCITY, "{velocity}");
+}

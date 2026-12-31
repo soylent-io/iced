@@ -68,6 +68,19 @@ const ELEMENT_ID: Id = Id::new("scrollable");
 /// the synthetic frame instants run ahead of it, a wheel event would be
 /// observed "in the past" of the animation's timeline. Sleeping for each
 /// frame guarantees the two timelines stay consistent.
+/// The vertical offsets of the notifications that moved the viewport.
+fn moved(simulator: Simulator<'_, Scroll>) -> Vec<f32> {
+    simulator
+        .into_messages()
+        .filter(|scroll| {
+            scroll.origin.is_none_or(|origin| {
+                origin.absolute_offset().y != scroll.viewport.absolute_offset().y
+            })
+        })
+        .map(|scroll| scroll.viewport.absolute_offset().y)
+        .collect()
+}
+
 fn step_frames(simulator: &mut Simulator<'_, Scroll>, instant: &mut Instant, frames: usize) {
     for _ in 0..frames {
         *instant += FRAME;
@@ -334,13 +347,10 @@ fn smooth_scroll_retarget_preserves_velocity() {
         let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(instant))]);
     }
 
-    let offsets: Vec<f32> = simulator
-        .into_messages()
-        .map(|scroll| scroll.viewport.absolute_offset().y)
-        .collect();
+    let offsets = moved(simulator);
 
-    // The wheel event itself does not publish a new viewport (the offset
-    // has not moved yet), so:
+    // The wheel events publish their target before the offset moves; skip
+    // them, so that:
     // - `offsets[2]` and `offsets[3]` are the last two frames of the
     //   original animation, and
     // - `offsets[4]` is the first frame of the retargeted one
@@ -382,13 +392,10 @@ fn smooth_scroll_reversal_carries_momentum() {
         let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(instant))]);
     }
 
-    let offsets: Vec<f32> = simulator
-        .into_messages()
-        .map(|scroll| scroll.viewport.absolute_offset().y)
-        .collect();
+    let offsets = moved(simulator);
 
-    // The wheel event itself does not publish a new viewport (the offset
-    // has not moved yet), so:
+    // The wheel events publish their target before the offset moves; skip
+    // them, so that:
     // - `offsets[3]` is the last frame of the original animation, and
     // - `offsets[4]` is the first frame of the retargeted one
 

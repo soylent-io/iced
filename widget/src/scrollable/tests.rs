@@ -1616,7 +1616,24 @@ fn a_flick_after_a_tap_stop_carries_nothing() {
 fn a_second_finger_keeps_the_carry() {
     let with_second = caught_and_flicked(0, FLICK, |ui| {
         ui.finger(2, press, Point::new(50.0, 50.0));
+        ui.finger(2, lifted, Point::new(50.0, 50.0));
     });
 
     assert!(with_second > flicked(FLICK) * 1.5, "{with_second}");
+}
+
+#[test]
+fn a_jump_that_moves_nothing_keeps_a_fling() {
+    let mut ui = Ui::new(list(200_000));
+    ui.operate(scroll_to(100_000.0, Animation::Instant));
+    ui.flick(START, FLICK);
+    let _ = ui.frame(FRAME);
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset { x: None, y: None },
+        Animation::Instant,
+    ));
+
+    assert!(!is_still(&mut ui));
 }

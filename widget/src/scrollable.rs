@@ -2522,7 +2522,8 @@ impl State {
     }
 
     /// Cancels any in-progress smooth scrolling animation or fling, keeping the
-    /// current offsets.
+    /// current offsets, and forgets a stopped fling, so that no flick carries
+    /// it on.
     ///
     /// This ensures that direct manipulation (scrollbar drags, touch scrolling,
     /// auto-scrolling) always takes priority over a pending wheel animation.
@@ -3193,10 +3194,13 @@ impl State {
         source: Source,
         keeps_wheel: bool,
     ) {
-        // No flick carries on a fling stopped before the jump
-        if x.is_some() || y.is_some() {
-            self.stopped_fling = None;
+        // Nothing to move: any motion goes on
+        if x.is_none() && y.is_none() {
+            return;
         }
+
+        // No flick carries on a fling stopped before the jump
+        self.stopped_fling = None;
 
         if let Some((base_x, base_y)) = self.wheel_base
             && keeps_wheel
@@ -3376,11 +3380,17 @@ impl State {
         // A finger that lands on a fling stops it, whatever it touches
         let stops_fling = cursor_over_scrollable.is_some()
             && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }))
-            && self.fling.is_some()
-            && {
-                // Kept for another finger too, which lands on no fling
+            && if self.fling.is_some() {
                 self.stopped_fling = self.fling.take();
                 true
+            } else {
+                // A new finger forgets a fling stopped by one that is gone;
+                // another finger keeps it for the one still down
+                if matches!(self.interaction, Interaction::None) {
+                    self.stopped_fling = None;
+                }
+
+                false
             };
 
         let mut translation = self.last_translation;
@@ -3733,7 +3743,7 @@ impl State {
                 update.request_redraw = self.fling.is_some();
             }
 
-            // A tap stops a fling for good
+            // A finger that ends without a flick forgets the stopped fling
             self.stopped_fling = None;
             self.interaction = Interaction::None;
             return update;

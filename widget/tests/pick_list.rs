@@ -1,8 +1,9 @@
-//! Tests for closing an open [`pick_list`] from the keyboard.
-use iced_test::Simulator;
-use iced_widget::core::event;
+//! Tests for [`pick_list`]: closing from the keyboard and sizing.
+use iced_test::{Simulator, selector};
 use iced_widget::core::keyboard::key::Named;
-use iced_widget::{Widget, pick_list};
+use iced_widget::core::widget::Id;
+use iced_widget::core::{Length, event};
+use iced_widget::{Widget, container, pick_list};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Message {
@@ -50,4 +51,29 @@ fn escape_closes_open_list() {
 #[test]
 fn back_closes_open_list() {
     closes_on(Named::BrowserBack);
+}
+
+fn width_with(length: Length) -> f32 {
+    let mut simulator: Simulator<'_, Message> = Simulator::new(
+        container(
+            pick_list(Some("Three"), OPTIONS, ToString::to_string)
+                .on_select(Message::Selected)
+                .width(length),
+        )
+        .id("container"),
+    );
+
+    simulator
+        .find(selector::id(Id::new("container")))
+        .expect("Find the container")
+        .bounds()
+        .width
+}
+
+#[test]
+fn bounded_fit_width_measures_the_labels() {
+    let shrink = width_with(Length::Shrink);
+
+    assert_eq!(width_with(Length::Fit), shrink);
+    assert_eq!(width_with(Length::Fit.max(300)), shrink);
 }

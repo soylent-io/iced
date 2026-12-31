@@ -393,8 +393,10 @@ where
             });
         }
 
+        // Any width but a fixed one may fall back to the labels
         let max_width = match self.width {
-            Length::Shrink => {
+            Length::Fixed(_) => 0.0,
+            _ => {
                 state.options.resize_with(options.len(), Default::default);
 
                 for (option, paragraph) in options.iter().zip(state.options.iter_mut()) {
@@ -417,7 +419,6 @@ where
                         .unwrap_or(0.0),
                 )
             }
-            _ => 0.0,
         };
 
         let size = {

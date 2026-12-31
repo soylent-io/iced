@@ -3201,6 +3201,18 @@ impl State {
 
         let before = self.motion(bounds, content);
 
+        // A stopped wheel keeps the base of an axis it has not moved (e.g. a
+        // snap to an end)
+        if let Some((base_x, base_y)) = self.wheel_base {
+            if self.drawn.x.abs() < 0.5 {
+                self.offset_x = base_x;
+            }
+
+            if self.drawn.y.abs() < 0.5 {
+                self.offset_y = base_y;
+            }
+        }
+
         if let Some(x) = x {
             self.offset_x = x;
         }

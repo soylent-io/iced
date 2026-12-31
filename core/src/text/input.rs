@@ -200,6 +200,18 @@ impl<R: text::Renderer> Input<R> {
         update: editor::Update<Message>,
         shell: &mut Shell<'_, Message>,
     ) -> Option<Edit> {
+        fn has_edit<Message>(update: &editor::Update<Message>) -> bool {
+            match update {
+                editor::Update::Action(action) => action.is_edit(),
+                editor::Update::Sequence(updates) => updates.iter().any(has_edit),
+                _ => false,
+            }
+        }
+
+        if !has_edit(&update) {
+            return self.apply(update, shell);
+        }
+
         let before = self.value();
         let edit = self.apply(update, shell)?;
 

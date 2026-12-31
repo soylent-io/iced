@@ -1256,3 +1256,58 @@ fn growing_after_a_run_undone_in_place_is_not_the_wheel() {
         ui.scrolls("list")
     );
 }
+
+#[test]
+fn a_notch_that_changes_nothing_is_not_reported() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        Animation::Smooth,
+    ));
+    assert!(ui.frame(FRAME));
+
+    ui.messages.clear();
+    ui.wheel(-1.0);
+    let _ = ui.settle(FRAME);
+
+    assert!(
+        ui.scrolls("list")
+            .iter()
+            .all(|scroll| scroll.source != Source::Wheel),
+        "{:?}",
+        ui.scrolls("list")
+    );
+}
+
+#[test]
+fn a_smooth_snap_onto_a_notch_takes_it_over() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(END - 200.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    // A notch clamped at the end, then the app snaps there
+    ui.wheel(-2.0);
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        Animation::Smooth,
+    ));
+
+    ui.messages.clear();
+    assert!(ui.frame(FRAME));
+
+    assert!(
+        ui.scrolls("list")
+            .iter()
+            .all(|scroll| scroll.source == Source::Operation),
+        "{:?}",
+        ui.scrolls("list")
+    );
+}

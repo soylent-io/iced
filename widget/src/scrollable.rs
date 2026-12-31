@@ -2402,7 +2402,8 @@ impl State {
     }
 
     /// Runs `scroll`, which takes over the scroll for `source` only if it
-    /// changed anything; returns whether it did.
+    /// changed anything; returns whether it did. Stopping a fling alone is
+    /// not a change.
     fn take_over(
         &mut self,
         source: Source,
@@ -2917,7 +2918,8 @@ impl State {
     ///
     /// A running animation of the wheel alone moves along, so that what it
     /// had left to go (e.g. a notch) is kept, and it keeps reporting
-    /// [`Source::Wheel`]. If the rest would go past an edge, the jump wins.
+    /// [`Source::Wheel`]. If a jumped axis's rest would go past an edge, the
+    /// jump wins and the whole animation stops.
     /// Any other animation, and a fling, stops.
     ///
     /// An application that follows the end of a growing list should stop
@@ -2956,16 +2958,16 @@ impl State {
         // An axis's offset, destination and shift with the rest carried; a
         // jumped axis whose rest would pass an edge drops the carry
         let axis = |jumped: Option<Offset>,
-                    ongoing: Offset,
+                    ongoing: (Offset, f32),
                     after: f32,
                     drawn: f32,
                     rest: f32,
                     viewport: f32,
                     content: f32| {
             let Some(jumped) = jumped else {
-                // Untouched: keep going where it was
-                let destination = Self::clamp_offset(drawn + rest, viewport, content);
-                return Some((ongoing, destination, 0.0));
+                // Untouched: keep going where it was; a new layout is eased
+                // into by the next step
+                return Some((ongoing.0, ongoing.1, 0.0));
             };
 
             let destination = after + rest;
@@ -2987,7 +2989,7 @@ impl State {
 
             let (x, destination_x, shift_x) = axis(
                 x,
-                target.x,
+                (target.x, target.destination.x),
                 after.x,
                 drawn.x,
                 rest.x,
@@ -2996,7 +2998,7 @@ impl State {
             )?;
             let (y, destination_y, shift_y) = axis(
                 y,
-                target.y,
+                (target.y, target.destination.y),
                 after.y,
                 drawn.y,
                 rest.y,

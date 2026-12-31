@@ -1,7 +1,7 @@
 //! Keyboard interaction of the text fields.
-use iced_test::{Simulator, selector};
+use iced_test::{Simulator, selector, simulator};
 use iced_widget::core::widget::{Id, operation};
-use iced_widget::core::{Event, Theme, event, keyboard};
+use iced_widget::core::{Event, Point, Theme, event, keyboard, mouse};
 use iced_widget::text_editor::{self, Content};
 use iced_widget::{Renderer, text_input};
 
@@ -11,10 +11,7 @@ fn is_focused<'a, M: 'a>(simulator: &mut Simulator<'a, M, Theme, Renderer>) -> b
 
 #[test]
 fn escape_unfocuses_text_input_and_passes_through() {
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(text_input("", "hello").id("input").on_input(|value| value));
-
-    simulator.operate(&mut operation::focusable::focus(Id::new("input")));
+    let mut simulator = focused("hello");
     assert!(is_focused(&mut simulator));
 
     assert_eq!(
@@ -44,41 +41,60 @@ fn escape_unfocuses_text_editor_and_passes_through() {
     assert!(!is_focused(&mut simulator));
 }
 
+type Input<'a> = Simulator<'a, String, Theme, Renderer>;
+
 fn field(value: &str) -> text_input::TextInput<'_, String> {
     text_input("", value).id("input").on_input(|value| value)
 }
 
+/// A focused text input with the given value.
+fn focused(value: &str) -> Input<'_> {
+    let mut simulator = Simulator::new(field(value));
+    simulator.operate(&mut operation::focusable::focus(Id::new("input")));
+    simulator
+}
+
 /// A key press with the given modifiers.
 fn press(key: impl Into<keyboard::Key>, modifiers: keyboard::Modifiers) -> Event {
-    let key = key.into();
+    match simulator::press_key(key, None) {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modified_key,
+            physical_key,
+            location,
+            repeat,
+            text,
+            ..
+        }) => Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modified_key,
+            physical_key,
+            location,
+            modifiers,
+            repeat,
+            text,
+        }),
+        _ => unreachable!(),
+    }
+}
 
-    Event::Keyboard(keyboard::Event::KeyPressed {
-        key: key.clone(),
-        modified_key: key,
-        physical_key: keyboard::key::Physical::Unidentified(
-            keyboard::key::NativeCode::Unidentified,
-        ),
-        location: keyboard::Location::Standard,
-        modifiers,
-        repeat: false,
-        text: None,
-    })
+/// Command-Z, or with Shift, Command-Shift-Z.
+fn command_z(modifiers: keyboard::Modifiers) -> Event {
+    press(
+        keyboard::Key::Character("z".into()),
+        keyboard::Modifiers::COMMAND | modifiers,
+    )
 }
 
 #[test]
 fn undo_after_the_app_clears_the_value_does_not_panic() {
-    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(field(""));
-
-    simulator.operate(&mut operation::focusable::focus(Id::new("input")));
+    let mut simulator = focused("");
     let _ = simulator.typewrite("abc");
 
     // The app processes the edits, then clears the value
     let _ = simulator.drain().count();
     let mut simulator = simulator.rebuild(field(""));
-    let _ = simulator.simulate([press(
-        keyboard::Key::Character("z".into()),
-        keyboard::Modifiers::COMMAND,
-    )]);
+    let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
 
     // The history of the replaced text is gone
     let messages: Vec<String> = simulator.into_messages().collect();
@@ -87,9 +103,7 @@ fn undo_after_the_app_clears_the_value_does_not_panic() {
 
 #[test]
 fn typing_after_the_app_clears_a_backward_selection_does_not_panic() {
-    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(field("hello"));
-
-    simulator.operate(&mut operation::focusable::focus(Id::new("input")));
+    let mut simulator = focused("hello");
     let _ = simulator.simulate([
         press(keyboard::key::Named::End, keyboard::Modifiers::empty()),
         press(keyboard::key::Named::Home, keyboard::Modifiers::SHIFT),
@@ -104,20 +118,23 @@ fn typing_after_the_app_clears_a_backward_selection_does_not_panic() {
 
 #[test]
 fn command_shift_z_redoes() {
-    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(field(""));
-
-    simulator.operate(&mut operation::focusable::focus(Id::new("input")));
+    let mut simulator = focused("");
     let _ = simulator.typewrite("ab");
     let _ = simulator.simulate([
-        press(
-            keyboard::Key::Character("z".into()),
-            keyboard::Modifiers::COMMAND,
-        ),
-        press(
-            keyboard::Key::Character("z".into()),
-            keyboard::Modifiers::COMMAND | keyboard::Modifiers::SHIFT,
-        ),
+        command_z(keyboard::Modifiers::empty()),
+        command_z(keyboard::Modifiers::SHIFT),
     ]);
 
     assert_eq!(simulator.into_messages().last().as_deref(), Some("ab"));
+}
+
+#[test]
+fn single_line_input_ignores_the_mouse_wheel() {
+    let mut simulator = focused("hello");
+    simulator.point_at(Point::new(5.0, 5.0));
+
+    assert_eq!(
+        simulator.scroll(mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 }),
+        event::Status::Ignored
+    );
 }

@@ -396,9 +396,12 @@ fn apply_update<Message>(
     match update {
         editor::Update::Action(action) => {
             let (action, is_paste) = match action {
+                // A single line has no lines to move to or scroll, so the
+                // event is left to the parent (e.g. a scrollable)
                 editor::Action::Edit(editor::Edit::Enter)
                 | editor::Action::Move(editor::Motion::Up)
                 | editor::Action::Move(editor::Motion::Down)
+                | editor::Action::Scroll { .. }
                     if !is_multiline =>
                 {
                     return None;

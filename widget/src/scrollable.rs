@@ -1379,8 +1379,7 @@ impl Fling {
     ///
     /// The result does not depend on how the time is split into frames.
     fn step(offset: f32, velocity: f32, elapsed: f32, end: f32) -> (f32, f32) {
-        // The time left until the axis is too slow to go on
-        let left = FLING_TIME_CONSTANT * (velocity.abs() / FLING_STOP_VELOCITY).ln().max(0.0);
+        let left = Self::left(velocity);
         let decay = -elapsed.min(left) / FLING_TIME_CONSTANT;
         let offset = offset - velocity * FLING_TIME_CONSTANT * decay.exp_m1();
 
@@ -1391,11 +1390,14 @@ impl Fling {
         (offset, Self::decay(velocity, elapsed))
     }
 
+    /// The time (in seconds) until an axis at `velocity` is too slow to go on.
+    fn left(velocity: f32) -> f32 {
+        FLING_TIME_CONSTANT * (velocity.abs() / FLING_STOP_VELOCITY).ln().max(0.0)
+    }
+
     /// The velocity of an axis after `elapsed` seconds, without edges.
     fn decay(velocity: f32, elapsed: f32) -> f32 {
-        let left = FLING_TIME_CONSTANT * (velocity.abs() / FLING_STOP_VELOCITY).ln().max(0.0);
-
-        if elapsed < left {
+        if elapsed < Self::left(velocity) {
             velocity * (-elapsed / FLING_TIME_CONSTANT).exp()
         } else {
             0.0
@@ -2067,6 +2069,12 @@ const FLING_STOP_VELOCITY: f32 = 20.0;
 /// The highest velocity (in pixels per second) of a finger, like Android's.
 const FLING_MAX_VELOCITY: f32 = 8000.0;
 
+/// How long (from the stop to the lift) and how fast (in pixels per second)
+/// a flick must be to carry on the fling it stopped, so that a finger that
+/// holds or nudges the list does not throw it.
+const FLING_CARRY_WINDOW: Duration = Duration::from_millis(300);
+const FLING_CARRY_MIN_VELOCITY: f32 = 300.0;
+
 /// The highest velocity (in pixels per second) of flings that add up.
 const FLING_MAX_CARRIED_VELOCITY: f32 = 3.0 * FLING_MAX_VELOCITY;
 
@@ -2183,7 +2191,7 @@ impl State {
             if (delta.x != 0.0 && content.width > bounds.width)
                 || (delta.y != 0.0 && content.height > bounds.height)
             {
-                self.fling = None;
+                self.stop_fling();
             }
 
             return;
@@ -2210,7 +2218,7 @@ impl State {
     /// Animates towards `target`, in the coordinates of the running
     /// animation.
     fn animate(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
-        self.fling = None;
+        self.stop_fling();
 
         let current = self.position(bounds, content) - self.wheel_origin(bounds, content);
 
@@ -2424,19 +2432,27 @@ impl State {
     ) {
         let velocity = direction.align(-self.trail.velocity(now));
 
-        // A flick the way the stopped fling went carries its velocity on,
-        // as if the finger had not stopped it, like `UIScrollView`
+        // Cover the time since the last move, up to a frame, so that the
+        // first frame moves
+        let frame = Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
+        let last_move = self.trail.samples.back().map_or(now, |(at, _)| *at);
+        let started = last_move.max(now.checked_sub(frame).unwrap_or(now));
+
+        // A quick flick the way the stopped fling went carries its velocity
+        // on, as if the finger had not stopped it, like `UIScrollView`
         let carried = self
             .stopped_fling
             .take()
-            .map_or(Vector::ZERO, |fling| fling.velocity_at(now));
+            .filter(|fling| now.saturating_duration_since(fling.last_frame) <= FLING_CARRY_WINDOW)
+            .map_or(Vector::ZERO, |fling| fling.velocity_at(started));
 
         let limit = |scrollbar: Option<&Scrollbar>, velocity: f32, carried: f32| {
             if scrollbar.is_none() || velocity.abs() < FLING_START_VELOCITY {
                 return 0.0;
             }
 
-            let carried = if velocity * carried > 0.0 {
+            let carried = if velocity * carried > 0.0 && velocity.abs() >= FLING_CARRY_MIN_VELOCITY
+            {
                 carried
             } else {
                 0.0
@@ -2445,12 +2461,6 @@ impl State {
             (velocity.clamp(-FLING_MAX_VELOCITY, FLING_MAX_VELOCITY) + carried)
                 .clamp(-FLING_MAX_CARRIED_VELOCITY, FLING_MAX_CARRIED_VELOCITY)
         };
-
-        // Cover the time since the last move, up to a frame, so that the
-        // first frame moves
-        let frame = Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
-        let last_move = self.trail.samples.back().map_or(now, |(at, _)| *at);
-        let started = last_move.max(now.checked_sub(frame).unwrap_or(now));
 
         self.fling = Some(Fling {
             velocity: Vector::new(
@@ -2462,6 +2472,12 @@ impl State {
 
         // Drops the fling if there is nowhere to go
         let _ = self.step_fling(started, bounds, content);
+    }
+
+    /// Stops the fling, if any, so that no flick carries it on.
+    fn stop_fling(&mut self) {
+        self.fling = None;
+        self.stopped_fling = None;
     }
 
     /// Moves the fling, if any, forward to `now`.
@@ -2512,6 +2528,7 @@ impl State {
     /// Instant programmatic scrolling moves a wheel animation along instead;
     /// see [`State::jump`].
     fn cancel(&mut self) {
+        // A touch drag scrolls too: the stopped fling is kept for its flick
         self.fling = None;
         self.end_animation();
     }
@@ -3176,6 +3193,9 @@ impl State {
         source: Source,
         keeps_wheel: bool,
     ) {
+        // No flick carries on a fling stopped before the jump
+        self.stopped_fling = None;
+
         if let Some((base_x, base_y)) = self.wheel_base
             && keeps_wheel
         {
@@ -3354,9 +3374,11 @@ impl State {
         // A finger that lands on a fling stops it, whatever it touches
         let stops_fling = cursor_over_scrollable.is_some()
             && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }))
+            && self.fling.is_some()
             && {
+                // Kept for another finger too, which lands on no fling
                 self.stopped_fling = self.fling.take();
-                self.stopped_fling.is_some()
+                true
             };
 
         let mut translation = self.last_translation;
@@ -3842,7 +3864,7 @@ impl State {
                     return update;
                 };
 
-                self.fling = None;
+                self.stop_fling();
                 self.interaction = Interaction::AutoScrolling {
                     origin,
                     current: origin,

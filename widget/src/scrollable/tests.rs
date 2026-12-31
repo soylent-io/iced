@@ -1492,6 +1492,8 @@ fn a_stopping_jump_ends_a_notch() {
 /// fling went for the given frames.
 fn second_flick(frames: usize, second: Vector) -> f32 {
     let mut ui = Ui::new(list(200_000));
+    // Far from the edges, which would stop a fling
+    ui.operate(scroll_to(100_000.0, Animation::Instant));
     ui.flick(START, FLICK);
 
     for _ in 0..frames {
@@ -1529,6 +1531,68 @@ fn flicks_add_up_to_a_limit() {
 
     let velocity = ui.fling_velocity();
 
+    // Measured a frame or two after the start
     assert!(velocity <= FLING_MAX_CARRIED_VELOCITY, "{velocity}");
-    assert!(velocity > FLING_MAX_VELOCITY, "{velocity}");
+    assert!(velocity > 0.9 * FLING_MAX_CARRIED_VELOCITY, "{velocity}");
+}
+
+/// The velocity of the fling after a finger stops a fling, then, after
+/// `before` runs and `hold` passes, flicks by `delta` each frame.
+fn caught_and_flicked(hold: u64, delta: Vector, before: impl FnOnce(&mut Ui)) -> f32 {
+    let mut ui = Ui::new(list(200_000));
+    // Far from the edges, which would stop a fling
+    ui.operate(scroll_to(100_000.0, Animation::Instant));
+    ui.flick(START, FLICK);
+    let _ = ui.frame(FRAME);
+
+    ui.touch(press, START);
+    before(&mut ui);
+    ui.wait(hold);
+
+    let mut position = START;
+
+    for _ in 0..4 {
+        ui.wait(FRAME);
+        position += delta;
+        ui.touch(moved, position);
+        let _ = ui.frame(0);
+    }
+
+    ui.wait(8);
+    ui.lift(position);
+    ui.fling_velocity()
+}
+
+/// The velocity of a fling from a flick by `delta` each frame, alone.
+fn flicked(delta: Vector) -> f32 {
+    let mut ui = Ui::new(list(200_000));
+    ui.operate(scroll_to(100_000.0, Animation::Instant));
+    ui.flick(START, delta);
+    ui.fling_velocity()
+}
+
+#[test]
+fn a_caught_flick_adds_up() {
+    let caught = caught_and_flicked(0, FLICK, |_| {});
+
+    assert!(caught > flicked(FLICK) * 1.5, "{caught}");
+}
+
+#[test]
+fn a_held_or_slow_flick_carries_nothing() {
+    let held = caught_and_flicked(400, FLICK, |_| {});
+    assert!((held - flicked(FLICK)).abs() < 1.0, "{held}");
+
+    let slow = Vector::new(0.0, -3.0);
+    let nudged = caught_and_flicked(0, slow, |_| {});
+    assert!((nudged - flicked(slow)).abs() < 1.0, "{nudged}");
+}
+
+#[test]
+fn a_jump_before_the_flick_carries_nothing() {
+    let after = caught_and_flicked(0, FLICK, |ui| {
+        ui.operate(scroll_to(50_000.0, Animation::Instant));
+    });
+
+    assert!((after - flicked(FLICK)).abs() < 1.0, "{after}");
 }

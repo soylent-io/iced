@@ -3052,7 +3052,7 @@ impl State {
         let y = offset.y.map(|y| Offset::Relative(y.clamp(0.0, 1.0)));
 
         if !self.should_scroll_smoothly(animation) {
-            self.jump(x, y, bounds, content, source);
+            self.jump(x, y, bounds, content, source, animation);
             return;
         }
 
@@ -3079,6 +3079,7 @@ impl State {
                 bounds,
                 content,
                 source,
+                animation,
             );
 
             return;
@@ -3123,8 +3124,8 @@ impl State {
     ///
     /// A wheel animation moves along: it is relative to the offsets set
     /// here, so that what it had left to go (e.g. a notch) is kept, and it
-    /// keeps reporting [`Source::Wheel`]. Any other animation, and a fling,
-    /// stops.
+    /// keeps reporting [`Source::Wheel`], unless the [`Animation`] is
+    /// [`Animation::Stop`]. Any other animation, and a fling, stops.
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
@@ -3137,8 +3138,11 @@ impl State {
         bounds: Rectangle,
         content: Size,
         source: Source,
+        animation: Animation,
     ) {
-        if let Some((base_x, base_y)) = self.wheel_base {
+        if let Some((base_x, base_y)) = self.wheel_base
+            && animation != Animation::Stop
+        {
             let scrolled = self.drawn;
 
             // A jumped axis shows the jump, with what the wheel had left to
@@ -3239,7 +3243,7 @@ impl State {
             let x = axis(self.offset_x, delta.x, bounds.width, content.width);
             let y = axis(self.offset_y, delta.y, bounds.height, content.height);
 
-            self.jump(x, y, bounds, content, Source::Operation);
+            self.jump(x, y, bounds, content, Source::Operation, animation);
         }
     }
 
@@ -3248,7 +3252,7 @@ impl State {
     fn should_scroll_smoothly(&self, animation: Animation) -> bool {
         match animation {
             Animation::Auto => self.smooth_scroll,
-            Animation::Instant => false,
+            Animation::Instant | Animation::Stop => false,
             Animation::Smooth => true,
         }
     }

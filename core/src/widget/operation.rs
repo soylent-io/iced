@@ -142,7 +142,14 @@ pub enum Animation {
     Auto,
 
     /// Apply the change immediately.
+    ///
+    /// A widget may keep an animation the user started (e.g. a scrollable
+    /// keeps what a wheel notch has left to go).
     Instant,
+
+    /// Apply the change immediately, and stop any running animation,
+    /// including one the user started.
+    Stop,
 
     /// Animate the change towards the new state.
     Smooth,

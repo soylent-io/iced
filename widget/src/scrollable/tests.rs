@@ -1468,3 +1468,12 @@ fn a_tilt_notch_does_not_stop_a_vertical_fling() {
 
     assert!(ui.offset() > before, "{} <= {before}", ui.offset());
 }
+
+#[test]
+fn a_stopping_jump_ends_a_notch() {
+    let mut ui = notched();
+    ui.operate(scroll_to(500.0, Animation::Stop));
+
+    assert_eq!(ui.settle(FRAME), 0);
+    assert_eq!(ui.offset(), 500.0);
+}

@@ -160,6 +160,9 @@ where
     /// The function takes a [`Scroll`], which contains the [`Viewport`] of
     /// the [`Scrollable`] and the [`Source`] of the scroll that caused the
     /// notification.
+    ///
+    /// A scroll that starts an animation, like a wheel notch, is reported at
+    /// once, before the [`Viewport`] moves.
     pub fn on_scroll<T>(mut self, f: impl Fn(Scroll) -> T + 'a) -> Self
     where
         T: Into<Action<Message>>,
@@ -1273,6 +1276,8 @@ struct State {
     was_animating_when_notified: bool,
     /// Whether only the wheel drives the running animation.
     is_wheel_animation: bool,
+    /// The position of the running animation that was last drawn.
+    drawn: Point,
     last_scrolled: Option<Instant>,
     is_scrollbar_visible: bool,
     last_status: Option<Status>,
@@ -1577,6 +1582,7 @@ impl Default for State {
             last_notified: None,
             was_animating_when_notified: false,
             is_wheel_animation: false,
+            drawn: Point::ORIGIN,
             last_scrolled: None,
             is_scrollbar_visible: true,
             last_status: None,
@@ -2175,6 +2181,7 @@ impl State {
                 .max((target.destination.y - current.y).abs());
 
             self.target = Some(target);
+            self.drawn = current;
             self.segment = Segment {
                 start: current,
                 started: now,
@@ -2284,6 +2291,7 @@ impl State {
 
         // The segment may start past an edge after a jump
         let position = self.animated_position(now);
+        self.drawn = position;
         self.offset_x =
             Offset::Absolute(Self::clamp_offset(position.x, bounds.width, content.width));
         self.offset_y = Offset::Absolute(Self::clamp_offset(
@@ -2384,6 +2392,7 @@ impl State {
         self.target = None;
         self.last_frame = None;
         self.is_wheel_animation = false;
+        self.was_animating_when_notified = false;
     }
 
     /// Clamps an absolute scroll offset to the range in which the given content
@@ -2530,8 +2539,8 @@ impl State {
         (low + high) / 2.0
     }
 
-    /// Builds a [`Scroll`] notification for the current viewport, if it changed
-    /// since the last one, and records that the user scrolled.
+    /// Builds a [`Scroll`] notification for the current viewport, if it or a
+    /// new animation is not reported yet, and records that the user scrolled.
     fn notify_scroll(&mut self, bounds: Rectangle, content: Size) -> Option<Scroll> {
         let notification = self.notify_viewport(bounds, content);
 
@@ -2542,8 +2551,9 @@ impl State {
         notification
     }
 
-    /// Builds a [`Scroll`] notification for the current viewport, if it changed
-    /// since the last one, recording it so that it is not reported again.
+    /// Builds a [`Scroll`] notification for the current viewport, if it or a
+    /// new animation is not reported yet, recording it so that it is not
+    /// reported again.
     fn notify_viewport(&mut self, bounds: Rectangle, content: Size) -> Option<Scroll> {
         if content.width <= bounds.width && content.height <= bounds.height {
             return None;
@@ -2814,13 +2824,11 @@ impl State {
             return;
         }
 
-        self.source = Some(source);
-
         // Keep the current offsets of the axes the snap does not target
         let x = x.unwrap_or(self.offset_x);
         let y = y.unwrap_or(self.offset_y);
 
-        self.scroll_smoothly_to(Target::new(x, y, bounds, content), bounds, content, now());
+        self.animate_to(Target::new(x, y, bounds, content), bounds, content, source);
     }
 
     /// Scrolls to the given [`AbsoluteOffset`], with the given [`Animation`].
@@ -2844,8 +2852,6 @@ impl State {
             return;
         }
 
-        self.source = Some(source);
-
         // Scroll the targeted axes to their clamped absolute offsets, and
         // keep the current offsets of the axes the scroll does not target
         let x = offset
@@ -2857,7 +2863,17 @@ impl State {
             .map(|y| Offset::Absolute(Self::clamp_offset(y, bounds.height, content.height)))
             .unwrap_or(self.offset_y);
 
-        self.scroll_smoothly_to(Target::new(x, y, bounds, content), bounds, content, now());
+        self.animate_to(Target::new(x, y, bounds, content), bounds, content, source);
+    }
+
+    /// Scrolls smoothly to the given [`Target`] for the given [`Source`],
+    /// which takes over the animation unless its destination is unchanged.
+    fn animate_to(&mut self, target: Target, bounds: Rectangle, content: Size, source: Source) {
+        if self.target.map(|ongoing| ongoing.destination) != Some(target.destination) {
+            self.source = Some(source);
+        }
+
+        self.scroll_smoothly_to(target, bounds, content, now());
     }
 
     /// Moves to the given offsets at once, for the given [`Source`].
@@ -2878,13 +2894,13 @@ impl State {
         content: Size,
         source: Source,
     ) {
-        // The wheel run, and where it was last drawn in its own terms, since
-        // the layout may have changed since
+        // The wheel run, and where it was last drawn, since the layout may
+        // have changed since
         let run = self
             .is_wheel_run()
-            .then_some(self.target.zip(self.last_frame))
+            .then_some(self.target)
             .flatten()
-            .map(|(target, last_frame)| (target, self.animated_position(last_frame)));
+            .map(|target| (target, self.drawn));
 
         if let Some(x) = x {
             self.offset_x = x;
@@ -2907,7 +2923,7 @@ impl State {
             let clamped = Self::clamp_offset(destination, viewport, content);
 
             ((destination - clamped).abs() < NOTHING_LEFT).then_some(match jumped {
-                Some(jumped) if rest.abs() < NOTHING_LEFT => (jumped, clamped),
+                Some(jumped) if rest.abs() < NOTHING_LEFT => (jumped, after),
                 _ => (Offset::Absolute(clamped), clamped),
             })
         };

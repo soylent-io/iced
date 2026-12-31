@@ -1107,3 +1107,64 @@ fn a_jump_drops_what_is_left_of_a_programmatic_scroll() {
 
     assert!(ui.offset() <= NOTCH, "{}", ui.offset());
 }
+
+fn scroll_to(y: f32, animation: Animation) -> impl Operation {
+    operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        },
+        animation,
+    )
+}
+
+#[test]
+fn a_notch_after_a_cancelled_one_is_reported() {
+    let mut ui = notched_up_at_the_end();
+
+    // A pixel delta that does not move cancels the notch
+    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: 0.0, y: 0.0 },
+    }));
+    assert_eq!(ui.offset(), END);
+
+    ui.messages.clear();
+    ui.wheel(1.0);
+
+    assert!(
+        ui.scrolls("list")
+            .iter()
+            .any(|scroll| scroll.source == Source::Wheel && scroll.target.is_some()),
+        "{:?}",
+        ui.scrolls("list")
+    );
+}
+
+#[test]
+fn a_jump_in_place_after_a_second_notch_keeps_its_destination() {
+    let mut ui = notched();
+    ui.wheel(-1.0);
+
+    let offset = ui.offset();
+    ui.operate(scroll_to(offset, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    assert!((ui.offset() - 2.0 * NOTCH).abs() < 0.01, "{}", ui.offset());
+}
+
+#[test]
+fn a_smooth_scroll_to_the_same_destination_keeps_the_wheel() {
+    let mut ui = notched();
+    ui.operate(scroll_to(NOTCH, Animation::Smooth));
+    let scrolled = ui.offset();
+
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    assert!(
+        (ui.offset() - (5000.0 + NOTCH - scrolled)).abs() < 0.01,
+        "{}",
+        ui.offset()
+    );
+}

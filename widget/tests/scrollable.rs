@@ -2,8 +2,8 @@
 //!
 //! These tests drive the widget through the `Simulator` and observe its
 //! behavior through the `on_scroll` notifications: no redundant viewports
-//! are published, so the number of messages also tells us how many frames
-//! the smooth scrolling animation took.
+//! are published, so the number of messages that moved the viewport also
+//! tells us how many frames the smooth scrolling animation took.
 use iced_test::Simulator;
 use iced_widget::Renderer;
 use iced_widget::core::keyboard::{self, Modifiers};

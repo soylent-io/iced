@@ -1311,3 +1311,36 @@ fn a_smooth_snap_onto_a_notch_takes_it_over() {
         ui.scrolls("list")
     );
 }
+
+#[test]
+fn an_app_echoing_the_offset_keeps_one_notch() {
+    let mut ui = notched();
+
+    // The app scrolls to every offset it is told about
+    for _ in 0..60 {
+        let offset = ui.offset();
+        ui.operate(scroll_to(offset, Animation::Instant));
+        let _ = ui.frame(FRAME);
+    }
+
+    assert!((ui.offset() - NOTCH).abs() < 0.01, "{}", ui.offset());
+}
+
+#[test]
+fn a_notch_up_follows_the_end_as_the_list_grows() {
+    let ui = notched_up_at_the_end();
+
+    let mut ui = ui.rebuild(list(21_000));
+    ui.messages.clear();
+    assert!(ui.frame(FRAME));
+
+    let destination = ui
+        .scrolls("list")
+        .last()
+        .and_then(|scroll| scroll.target)
+        .map(|target| target.destination.y);
+    assert_eq!(destination, Some(20_700.0 - NOTCH));
+
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset(), 20_700.0 - NOTCH);
+}

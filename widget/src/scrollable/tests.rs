@@ -158,6 +158,16 @@ impl Ui {
         self.cursor = mouse::Cursor::Unavailable;
     }
 
+    /// The velocity of a fling just after the lift, in pixels per second.
+    fn fling_velocity(&mut self) -> f32 {
+        // The first frame also covers the time before the lift
+        let _ = self.frame(FRAME);
+        let before = self.offset();
+        let _ = self.frame(FRAME);
+
+        (self.offset() - before) / (FRAME as f32 / 1000.0)
+    }
+
     fn flick(&mut self, from: Point, delta: Vector) {
         let position = self.drag(from, delta, 4);
         self.wait(8);
@@ -1489,11 +1499,7 @@ fn second_flick(frames: usize, second: Vector) -> f32 {
     }
 
     ui.flick(START, second);
-    let _ = ui.frame(FRAME);
-    let before = ui.offset();
-    let _ = ui.frame(FRAME);
-
-    (ui.offset() - before) / (FRAME as f32 / 1000.0)
+    ui.fling_velocity()
 }
 
 #[test]
@@ -1521,11 +1527,7 @@ fn flicks_add_up_to_a_limit() {
         ui.flick(START, Vector::new(0.0, -200.0));
     }
 
-    // The first frame also covers the time before the lift
-    let _ = ui.frame(FRAME);
-    let before = ui.offset();
-    let _ = ui.frame(FRAME);
-    let velocity = (ui.offset() - before) / (FRAME as f32 / 1000.0);
+    let velocity = ui.fling_velocity();
 
     assert!(velocity <= FLING_MAX_CARRIED_VELOCITY, "{velocity}");
     assert!(velocity > FLING_MAX_VELOCITY, "{velocity}");

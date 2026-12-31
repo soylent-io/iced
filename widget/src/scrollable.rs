@@ -1267,9 +1267,8 @@ struct State {
     last_frame: Option<Instant>,
     trail: Trail,
     fling: Option<Fling>,
-    /// The velocity of the fling the finger stopped, and when, for the
-    /// next fling to carry on.
-    stopped_fling: Option<(Vector, Instant)>,
+    /// The fling the finger stopped, for the next fling to carry on.
+    stopped_fling: Option<Fling>,
     last_translation: Vector,
     interaction: Interaction,
     keyboard_modifiers: keyboard::Modifiers,
@@ -1389,13 +1388,28 @@ impl Fling {
             return (offset.clamp(0.0, end), 0.0);
         }
 
-        let velocity = if elapsed < left {
-            velocity * decay.exp()
+        (offset, Self::decay(velocity, elapsed))
+    }
+
+    /// The velocity of an axis after `elapsed` seconds, without edges.
+    fn decay(velocity: f32, elapsed: f32) -> f32 {
+        let left = FLING_TIME_CONSTANT * (velocity.abs() / FLING_STOP_VELOCITY).ln().max(0.0);
+
+        if elapsed < left {
+            velocity * (-elapsed / FLING_TIME_CONSTANT).exp()
         } else {
             0.0
-        };
+        }
+    }
 
-        (offset, velocity)
+    /// The velocity of the fling at `now`, as if nothing stopped it.
+    fn velocity_at(&self, now: Instant) -> Vector {
+        let elapsed = now.saturating_duration_since(self.last_frame).as_secs_f32();
+
+        Vector::new(
+            Self::decay(self.velocity.x, elapsed),
+            Self::decay(self.velocity.y, elapsed),
+        )
     }
 }
 
@@ -2411,25 +2425,25 @@ impl State {
         let velocity = direction.align(-self.trail.velocity(now));
 
         // A flick the way the stopped fling went carries its velocity on,
-        // decayed as if the finger had not stopped it, like `UIScrollView`
+        // as if the finger had not stopped it, like `UIScrollView`
         let carried = self
             .stopped_fling
             .take()
-            .map_or(Vector::ZERO, |(velocity, at)| {
-                let held = now.saturating_duration_since(at).as_secs_f32();
-
-                velocity * (-held / FLING_TIME_CONSTANT).exp()
-            });
+            .map_or(Vector::ZERO, |fling| fling.velocity_at(now));
 
         let limit = |scrollbar: Option<&Scrollbar>, velocity: f32, carried: f32| {
             if scrollbar.is_none() || velocity.abs() < FLING_START_VELOCITY {
-                0.0
-            } else if velocity.signum() == carried.signum() {
-                (velocity.clamp(-FLING_MAX_VELOCITY, FLING_MAX_VELOCITY) + carried)
-                    .clamp(-FLING_MAX_CARRIED_VELOCITY, FLING_MAX_CARRIED_VELOCITY)
-            } else {
-                velocity.clamp(-FLING_MAX_VELOCITY, FLING_MAX_VELOCITY)
+                return 0.0;
             }
+
+            let carried = if velocity * carried > 0.0 {
+                carried
+            } else {
+                0.0
+            };
+
+            (velocity.clamp(-FLING_MAX_VELOCITY, FLING_MAX_VELOCITY) + carried)
+                .clamp(-FLING_MAX_CARRIED_VELOCITY, FLING_MAX_CARRIED_VELOCITY)
         };
 
         // Cover the time since the last move, up to a frame, so that the
@@ -3341,16 +3355,7 @@ impl State {
         let stops_fling = cursor_over_scrollable.is_some()
             && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }))
             && {
-                let now = now();
-
-                self.stopped_fling = self.fling.take().map(|fling| {
-                    let elapsed = now
-                        .saturating_duration_since(fling.last_frame)
-                        .as_secs_f32();
-
-                    (fling.velocity * (-elapsed / FLING_TIME_CONSTANT).exp(), now)
-                });
-
+                self.stopped_fling = self.fling.take();
                 self.stopped_fling.is_some()
             };
 

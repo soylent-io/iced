@@ -2141,18 +2141,25 @@ impl State {
         content: Size,
         now: Instant,
     ) {
+        // Only the axes with a scrollbar move
+        let delta = Vector::new(
+            if direction.horizontal().is_some() {
+                delta.x
+            } else {
+                0.0
+            },
+            if direction.vertical().is_some() {
+                delta.y
+            } else {
+                0.0
+            },
+        );
+
         let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
-            // The wheel still stops a fling on an axis it can scroll
-            let can_scroll = |scrollbar: Option<&Scrollbar>, viewport: f32, content: f32| {
-                scrollbar.is_some() && content > viewport
-            };
-
-            if (delta.x != 0.0 && can_scroll(direction.horizontal(), bounds.width, content.width))
-                || (delta.y != 0.0
-                    && can_scroll(direction.vertical(), bounds.height, content.height))
-            {
+            // Against an edge, the wheel still stops a fling
+            if delta != Vector::ZERO {
                 self.fling = None;
             }
 
@@ -2227,7 +2234,7 @@ impl State {
     /// position and velocity, so that scrolling flows instead of restarting.
     fn retarget(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
         // Retarget the running segment from the current position, within the
-        // edges, preserving the current velocity
+        // edges
         let origin = self.wheel_origin(bounds, content);
         let position = self.animated_position(now);
         let absolute = position - Point::ORIGIN + origin;
@@ -2243,23 +2250,26 @@ impl State {
             target.destination.y - start.y,
         );
 
-        // The velocity is along the largest dimension of the running segment;
-        // it carries over only along the same one, unless stopped by an edge
+        // The current velocity along the largest dimension of the new segment,
+        // from the running one's along its own; none on an axis at an edge
         let ongoing = self
             .target
             .map_or(Vector::ZERO, |target| target.destination)
             - (self.segment.start - Point::ORIGIN);
-        let is_x = ongoing.x.abs() > ongoing.y.abs();
-        let is_kept = is_x == (new.x.abs() > new.y.abs())
-            && if is_x {
-                clamped.x == absolute.x
-            } else {
-                clamped.y == absolute.y
-            };
-        let velocity = if is_kept {
-            self.animated_velocity(now)
+        let ongoing_major = if ongoing.x.abs() > ongoing.y.abs() {
+            ongoing.x
         } else {
+            ongoing.y
+        };
+        let (along, is_stopped) = if new.x.abs() > new.y.abs() {
+            (ongoing.x, clamped.x != absolute.x)
+        } else {
+            (ongoing.y, clamped.y != absolute.y)
+        };
+        let velocity = if is_stopped || ongoing_major == 0.0 {
             0.0
+        } else {
+            self.animated_velocity(now) * along / ongoing_major
         };
 
         // The signed dimension with the largest magnitude, like Chromium's

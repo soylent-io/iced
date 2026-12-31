@@ -2133,7 +2133,14 @@ impl State {
 
     /// Moves the wheel's target by `delta`, relative to the offsets that an
     /// instant scroll sets, taking over any other animation.
-    fn glide(&mut self, delta: Vector, bounds: Rectangle, content: Size, now: Instant) {
+    fn glide(
+        &mut self,
+        delta: Vector,
+        direction: Direction,
+        bounds: Rectangle,
+        content: Size,
+        now: Instant,
+    ) {
         let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
@@ -2142,10 +2149,9 @@ impl State {
                 scrollbar.is_some() && content > viewport
             };
 
-            if (delta.x != 0.0
-                && can_scroll(self.direction.horizontal(), bounds.width, content.width))
+            if (delta.x != 0.0 && can_scroll(direction.horizontal(), bounds.width, content.width))
                 || (delta.y != 0.0
-                    && can_scroll(self.direction.vertical(), bounds.height, content.height))
+                    && can_scroll(direction.vertical(), bounds.height, content.height))
             {
                 self.fling = None;
             }
@@ -2220,41 +2226,41 @@ impl State {
     /// Retargets the running segment towards `target`, from the current
     /// position and velocity, so that scrolling flows instead of restarting.
     fn retarget(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
-        // Retarget the running segment from the current position, preserving
-        // the current velocity; from an edge, at rest, if it is past one
+        // Retarget the running segment from the current position, within the
+        // edges, preserving the current velocity
         let origin = self.wheel_origin(bounds, content);
         let position = self.animated_position(now);
         let absolute = position - Point::ORIGIN + origin;
         let clamped = Self::clamp(absolute, bounds, content);
 
-        let (start, velocity) = if clamped == absolute {
-            (position, self.animated_velocity(now))
+        let start = if clamped == absolute {
+            position
         } else {
-            // The velocity is along the largest dimension of the segment
-            let ongoing = self
-                .target
-                .map_or(Vector::ZERO, |target| target.destination)
-                - (self.segment.start - Point::ORIGIN);
-            let is_x = ongoing.x.abs() > ongoing.y.abs();
-            let is_stopped = if is_x {
-                clamped.x != absolute.x
-            } else {
-                clamped.y != absolute.y
-            };
-
-            (
-                Point::ORIGIN + (clamped - origin),
-                if is_stopped {
-                    0.0
-                } else {
-                    self.animated_velocity(now)
-                },
-            )
+            Point::ORIGIN + (clamped - origin)
         };
         let new = Vector::new(
             target.destination.x - start.x,
             target.destination.y - start.y,
         );
+
+        // The velocity is along the largest dimension of the running segment;
+        // it carries over only along the same one, unless stopped by an edge
+        let ongoing = self
+            .target
+            .map_or(Vector::ZERO, |target| target.destination)
+            - (self.segment.start - Point::ORIGIN);
+        let is_x = ongoing.x.abs() > ongoing.y.abs();
+        let is_kept = is_x == (new.x.abs() > new.y.abs())
+            && if is_x {
+                clamped.x == absolute.x
+            } else {
+                clamped.y == absolute.y
+            };
+        let velocity = if is_kept {
+            self.animated_velocity(now)
+        } else {
+            0.0
+        };
 
         // The signed dimension with the largest magnitude, like Chromium's
         let max_dimension = if new.x.abs() > new.y.abs() {
@@ -3722,7 +3728,7 @@ impl State {
 
                 let _ = self.take_over(Source::Wheel, bounds, content, |state| {
                     if smooth_scroll && is_significant {
-                        state.glide(delta, bounds, content, now());
+                        state.glide(delta, direction, bounds, content, now());
                     } else {
                         state.scroll(delta, bounds, content);
                     }

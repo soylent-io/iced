@@ -1271,9 +1271,8 @@ struct State {
     interaction: Interaction,
     keyboard_modifiers: keyboard::Modifiers,
     last_notified: Option<Viewport>,
-    /// Whether an animation was running when [`State::last_notified`] was
-    /// reported.
-    was_animating_when_notified: bool,
+    /// The [`Source`] of the animation that was last reported, if any.
+    notified_animation: Option<Source>,
     /// Whether only the wheel drives the running animation.
     is_wheel_animation: bool,
     /// The position of the running animation that was last drawn.
@@ -1580,7 +1579,7 @@ impl Default for State {
             interaction: Interaction::None,
             keyboard_modifiers: keyboard::Modifiers::default(),
             last_notified: None,
-            was_animating_when_notified: false,
+            notified_animation: None,
             is_wheel_animation: false,
             drawn: Point::ORIGIN,
             last_scrolled: None,
@@ -2192,8 +2191,10 @@ impl State {
             return;
         };
 
-        // The target is unchanged: keep the running segment as is
+        // The destination is unchanged: keep the running segment, with the
+        // new offsets (e.g. a snap)
         if ongoing.destination == target.destination {
+            self.target = Some(target);
             return;
         }
 
@@ -2392,7 +2393,7 @@ impl State {
         self.target = None;
         self.last_frame = None;
         self.is_wheel_animation = false;
-        self.was_animating_when_notified = false;
+        self.notified_animation = None;
     }
 
     /// Clamps an absolute scroll offset to the range in which the given content
@@ -2566,6 +2567,13 @@ impl State {
             content,
         };
 
+        // A new animation, or one taken over by another source, is reported
+        // at once, before it moves, so that the application learns who is
+        // scrolling and where to
+        let animation = self.source.filter(|_| self.target.is_some());
+        let is_new_animation = animation.is_some() && animation != self.notified_animation;
+        self.notified_animation = animation;
+
         // Don't publish redundant viewports to shell
         if let Some(last_notified) = self.last_notified {
             let last_absolute_offset = last_notified.absolute_offset();
@@ -2578,9 +2586,7 @@ impl State {
                 && last_notified.content == content
                 && unchanged(last_absolute_offset.x, current_absolute_offset.x)
                 && unchanged(last_absolute_offset.y, current_absolute_offset.y)
-                // A new animation is reported at once, before it moves, so
-                // that the application learns where the user is scrolling to
-                && (self.target.is_none() || self.was_animating_when_notified)
+                && !is_new_animation
             {
                 return None;
             }
@@ -2612,7 +2618,6 @@ impl State {
 
         let origin = self.last_notified;
         self.last_notified = Some(viewport);
-        self.was_animating_when_notified = self.target.is_some();
 
         Some(Scroll {
             viewport,
@@ -2952,6 +2957,7 @@ impl State {
             self.fling = None;
             self.target = Some(target);
             self.segment.start += shift;
+            self.drawn += shift;
         } else {
             self.cancel();
             self.source = Some(source);

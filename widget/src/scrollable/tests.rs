@@ -1132,13 +1132,7 @@ fn a_notch_after_a_cancelled_one_is_reported() {
     ui.messages.clear();
     ui.wheel(1.0);
 
-    assert!(
-        ui.scrolls("list")
-            .iter()
-            .any(|scroll| scroll.source == Source::Wheel && scroll.target.is_some()),
-        "{:?}",
-        ui.scrolls("list")
-    );
+    assert!(reports_the_wheel(&ui), "{:?}", ui.scrolls("list"));
 }
 
 #[test]
@@ -1167,4 +1161,55 @@ fn a_smooth_scroll_to_the_same_destination_keeps_the_wheel() {
         "{}",
         ui.offset()
     );
+}
+
+#[test]
+fn two_jumps_in_a_frame_keep_one_notch() {
+    let mut ui = notched();
+    let scrolled = ui.offset();
+
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    ui.operate(scroll_to(6000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    assert!(
+        (ui.offset() - (6000.0 + NOTCH - scrolled)).abs() < 0.01,
+        "{}",
+        ui.offset()
+    );
+}
+
+/// Whether the last notifications report the wheel.
+fn reports_the_wheel(ui: &Ui) -> bool {
+    ui.scrolls("list")
+        .iter()
+        .any(|scroll| scroll.source == Source::Wheel && scroll.target.is_some())
+}
+
+#[test]
+fn a_notch_after_a_run_undone_in_place_is_reported() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    // A notch down and back up before any frame: nothing to animate
+    ui.wheel(-1.0);
+    ui.wheel(1.0);
+
+    ui.messages.clear();
+    ui.wheel(1.0);
+
+    assert!(reports_the_wheel(&ui), "{:?}", ui.scrolls("list"));
+}
+
+#[test]
+fn a_notch_taking_over_a_smooth_scroll_is_reported() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(5000.0, Animation::Smooth));
+    assert!(ui.frame(FRAME));
+
+    ui.messages.clear();
+    ui.wheel(1.0);
+
+    assert!(reports_the_wheel(&ui), "{:?}", ui.scrolls("list"));
 }

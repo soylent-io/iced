@@ -1267,9 +1267,6 @@ struct State {
     last_frame: Option<Instant>,
     trail: Trail,
     fling: Option<Fling>,
-    /// The fling the finger stopped, for its flick to carry on; the window
-    /// starts at the fling's last frame.
-    stopped_fling: Option<Fling>,
     last_translation: Vector,
     interaction: Interaction,
     keyboard_modifiers: keyboard::Modifiers,
@@ -1436,12 +1433,16 @@ enum Interaction {
     TouchPending {
         id: touch::Finger,
         origin: Point,
+        /// The fling the finger stopped, for its flick to carry on
+        stopped: Option<Fling>,
     },
     TouchScrolling {
         id: touch::Finger,
         position: Point,
         /// Where the finger pressed, until the content loses it
         origin: Option<Point>,
+        /// The fling the finger stopped, for its flick to carry on
+        stopped: Option<Fling>,
     },
     AutoScrolling {
         origin: Point,
@@ -1596,7 +1597,6 @@ impl Default for State {
             last_frame: None,
             trail: Trail::default(),
             fling: None,
-            stopped_fling: None,
             last_translation: Vector::ZERO,
             interaction: Interaction::None,
             keyboard_modifiers: keyboard::Modifiers::default(),
@@ -2108,7 +2108,11 @@ impl State {
 
     fn scroll(&mut self, delta: Vector<f32>, bounds: Rectangle, content: Size) {
         self.cancel();
+        self.move_by(delta, bounds, content);
+    }
 
+    /// Moves the offsets by `delta`, within the content.
+    fn move_by(&mut self, delta: Vector<f32>, bounds: Rectangle, content: Size) {
         if bounds.height < content.height {
             self.offset_y = Offset::Absolute(
                 (self.offset_y.absolute(bounds.height, content.height) + delta.y)
@@ -2426,6 +2430,7 @@ impl State {
     /// Starts a fling with the velocity of the finger that was just lifted.
     fn start_fling(
         &mut self,
+        stopped: Option<Fling>,
         direction: Direction,
         bounds: Rectangle,
         content: Size,
@@ -2441,9 +2446,7 @@ impl State {
 
         // A quick flick the way the stopped fling went carries its velocity
         // on, as if the finger had not stopped it, like `UIScrollView`
-        let carried = self
-            .stopped_fling
-            .take()
+        let carried = stopped
             .filter(|fling| now.saturating_duration_since(fling.last_frame) <= FLING_CARRY_WINDOW)
             .map_or(Vector::ZERO, |fling| fling.velocity_at(started));
 
@@ -2478,7 +2481,12 @@ impl State {
     /// Stops the fling, if any, so that no flick carries it on.
     fn stop_fling(&mut self) {
         self.fling = None;
-        self.stopped_fling = None;
+
+        if let Interaction::TouchPending { stopped, .. }
+        | Interaction::TouchScrolling { stopped, .. } = &mut self.interaction
+        {
+            *stopped = None;
+        }
     }
 
     /// Moves the fling, if any, forward to `now`.
@@ -2522,8 +2530,8 @@ impl State {
     }
 
     /// Cancels any in-progress smooth scrolling animation or fling, keeping the
-    /// current offsets, and forgets a stopped fling, so that no flick carries
-    /// it on.
+    /// current offsets, and forgets the fling a touch stopped, so that no
+    /// flick carries it on (the touch drag itself keeps it).
     ///
     /// This ensures that direct manipulation (scrollbar drags, touch scrolling,
     /// auto-scrolling) always takes priority over a pending wheel animation.
@@ -3194,13 +3202,10 @@ impl State {
         source: Source,
         keeps_wheel: bool,
     ) {
-        // Nothing to move: any motion goes on
-        if x.is_none() && y.is_none() {
+        // Nothing to move: any motion the jump keeps goes on
+        if x.is_none() && y.is_none() && keeps_wheel {
             return;
         }
-
-        // No flick carries on a fling stopped before the jump
-        self.stopped_fling = None;
 
         if let Some((base_x, base_y)) = self.wheel_base
             && keeps_wheel
@@ -3378,20 +3383,13 @@ impl State {
         }
 
         // A finger that lands on a fling stops it, whatever it touches
-        let stops_fling = cursor_over_scrollable.is_some()
+        let stopped = if cursor_over_scrollable.is_some()
             && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }))
-            && if self.fling.is_some() {
-                self.stopped_fling = self.fling.take();
-                true
-            } else {
-                // A new finger forgets a fling stopped by one that is gone;
-                // another finger keeps it for the one still down
-                if matches!(self.interaction, Interaction::None) {
-                    self.stopped_fling = None;
-                }
-
-                false
-            };
+        {
+            self.fling.take()
+        } else {
+            None
+        };
 
         let mut translation = self.last_translation;
 
@@ -3654,13 +3652,17 @@ impl State {
         }
 
         // The content must not see the press; the finger may still drag
-        if stops_fling
+        if stopped.is_some()
             && mouse_over_scrollbar.is_none()
             && let Event::Touch(touch::Event::FingerPressed { id, .. }) = event
             && let Some(origin) = cursor_over_scrollable
         {
             self.trail.start(origin, now());
-            self.interaction = Interaction::TouchPending { id: *id, origin };
+            self.interaction = Interaction::TouchPending {
+                id: *id,
+                origin,
+                stopped,
+            };
             interact.capture = true;
             interact.stop = true;
             return interact;
@@ -3737,14 +3739,12 @@ impl State {
             }
 
             if let Event::Touch(touch::Event::FingerLifted { .. }) = event
-                && let Interaction::TouchScrolling { .. } = self.interaction
+                && let Interaction::TouchScrolling { stopped, .. } = self.interaction
             {
-                self.start_fling(direction, bounds, content, now());
+                self.start_fling(stopped, direction, bounds, content, now());
                 update.request_redraw = self.fling.is_some();
             }
 
-            // A finger that ends without a flick forgets the stopped fling
-            self.stopped_fling = None;
             self.interaction = Interaction::None;
             return update;
         }
@@ -3757,7 +3757,11 @@ impl State {
             {
                 if let Some(origin) = cursor_over_scrollable {
                     self.trail.start(origin, now());
-                    self.interaction = Interaction::TouchPending { id: *id, origin };
+                    self.interaction = Interaction::TouchPending {
+                        id: *id,
+                        origin,
+                        stopped: None,
+                    };
                 }
 
                 return update;
@@ -3767,6 +3771,7 @@ impl State {
                 Interaction::TouchPending {
                     id: pending,
                     origin,
+                    stopped,
                 },
             ) if *id == pending => {
                 // The content consumes the drag (e.g. a text selection)
@@ -3793,6 +3798,7 @@ impl State {
                     id: pending,
                     position: origin,
                     origin: None,
+                    stopped,
                 };
                 update.cancel_touch = Some((pending, position));
             }
@@ -3909,6 +3915,7 @@ impl State {
                             id: *id,
                             position,
                             origin: Some(position),
+                            stopped: None,
                         };
                     }
                     touch::Event::FingerMoved { id: moved, .. } => {
@@ -3916,6 +3923,7 @@ impl State {
                             id,
                             position: scroll_box_touched_at,
                             origin,
+                            ..
                         } = self.interaction
                         else {
                             return update;
@@ -3947,9 +3955,9 @@ impl State {
                         let before = offsets(self);
 
                         // The drag keeps the fling it stopped, for its flick
-                        let stopped_fling = self.stopped_fling.take();
-                        self.scroll(direction.align(delta), bounds, content);
-                        self.stopped_fling = stopped_fling;
+                        self.fling = None;
+                        self.end_animation();
+                        self.move_by(direction.align(delta), bounds, content);
 
                         self.source = Some(Source::Touch);
 

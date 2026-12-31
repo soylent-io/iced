@@ -68,7 +68,7 @@ desktop: `fn main()` is the entry point on iOS, and Android needs one line,
 
 ```toml
 [dependencies]
-iced = { git = "https://github.com/soylent-io/iced", tag = "v26.12.0-rc2" }
+iced = { git = "https://github.com/soylent-io/iced", tag = "v26.12.0-rc3" }
 ```
 
 - What it supports and why: [MOBILE.md](MOBILE.md)

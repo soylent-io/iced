@@ -1347,8 +1347,7 @@ fn a_notch_up_follows_the_end_as_the_list_grows() {
 
 #[test]
 fn a_snap_after_a_drawn_frame_and_growth_keeps_the_notch() {
-    let ui = notched_up_at_the_end();
-    let mut ui = ui;
+    let mut ui = notched_up_at_the_end();
     assert!(ui.frame(FRAME));
     let scrolled = END - ui.offset();
 
@@ -1405,4 +1404,25 @@ fn a_jump_leaving_a_notch_past_the_end_stops_it() {
 
     assert!(!ui.frame(FRAME));
     assert_eq!(ui.offset(), END);
+}
+
+#[test]
+fn a_snap_near_the_end_of_a_notch_keeps_following() {
+    let mut ui = notched_up_at_the_end();
+
+    // Deep in the notch's ease-out, the app snaps to the end
+    loop {
+        assert!(ui.frame(FRAME), "no frame with less than a pixel left");
+
+        if NOTCH - (END - ui.offset()) < 0.5 {
+            break;
+        }
+    }
+    ui.operate(to_end());
+    let _ = ui.settle(FRAME);
+
+    let mut ui = ui.rebuild(list(21_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset(), END + 1000.0);
 }

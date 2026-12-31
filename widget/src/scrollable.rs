@@ -2137,7 +2137,11 @@ impl State {
         let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
-            self.fling = None;
+            // The wheel still stops a fling on an axis it can scroll
+            if delta != Vector::ZERO {
+                self.fling = None;
+            }
+
             return;
         }
 
@@ -2209,9 +2213,16 @@ impl State {
     /// position and velocity, so that scrolling flows instead of restarting.
     fn retarget(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
         // Retarget the running segment from the current position, preserving
-        // the current velocity
-        let start = self.animated_position(now);
-        let velocity = self.animated_velocity(now);
+        // the current velocity; from an edge, at rest, if it is past one
+        let origin = self.wheel_origin(bounds, content);
+        let position = self.animated_position(now);
+        let start = Point::ORIGIN
+            + (Self::clamp(position - Point::ORIGIN + origin, bounds, content) - origin);
+        let velocity = if start == position {
+            self.animated_velocity(now)
+        } else {
+            0.0
+        };
         let new = Vector::new(
             target.destination.x - start.x,
             target.destination.y - start.y,
@@ -2272,8 +2283,15 @@ impl State {
         // animation follows its base instead.
         if self.wheel_base.is_none() {
             let resolved = Target::new(target.x, target.y, bounds, content);
+            let clamped = Self::clamp(resolved.destination, bounds, content);
 
-            if resolved.destination != target.destination {
+            if clamped != target.destination {
+                let resolved = if clamped == resolved.destination {
+                    resolved
+                } else {
+                    Target::absolute(clamped)
+                };
+
                 self.retarget(resolved, bounds, content, now);
             }
         }
@@ -2479,7 +2497,8 @@ impl State {
                         let end = Self::clamp_offset(origin + rest, viewport, content);
 
                         match base {
-                            Offset::Relative(_) if end == origin => base,
+                            // A snap stays, despite a leftover below a pixel
+                            Offset::Relative(_) if (end - origin).abs() < 0.5 => base,
                             _ => Offset::Absolute(end),
                         }
                     };

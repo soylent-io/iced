@@ -156,3 +156,14 @@ fn typing_after_undoing_a_selected_insert_does_not_panic() {
 
     assert!(content.text().contains('c'));
 }
+
+#[test]
+fn undo_with_nothing_to_undo_publishes_nothing() {
+    let mut simulator = focused("hello");
+    let _ = simulator.simulate([
+        command_z(keyboard::Modifiers::empty()),
+        command_z(keyboard::Modifiers::SHIFT),
+    ]);
+
+    assert_eq!(simulator.into_messages().count(), 0);
+}

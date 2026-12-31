@@ -544,6 +544,13 @@ fn publish<R: text::Renderer, Message>(
     on_paste: Option<&dyn Fn(String) -> Message>,
     shell: &mut Shell<'_, Message>,
 ) {
+    let new_value = input.value();
+
+    // An edit that changes nothing (e.g. Undo with no history) is not news
+    if new_value == *value && !edit.has_pasted {
+        return;
+    }
+
     let on_input = if let Some(on_paste) = on_paste
         && edit.has_pasted
     {
@@ -552,7 +559,7 @@ fn publish<R: text::Renderer, Message>(
         on_input
     };
 
-    *value = input.value();
+    *value = new_value;
     *transaction = Some(shell.publish_and_track(on_input(value.clone())));
 }
 

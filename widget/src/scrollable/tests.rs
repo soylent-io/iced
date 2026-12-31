@@ -1339,8 +1339,8 @@ fn a_notch_up_follows_the_end_as_the_list_grows() {
         .last()
         .and_then(|scroll| scroll.target)
         .map(|target| target.destination.y);
-    assert_eq!(destination, Some(20_700.0 - NOTCH));
+    assert_eq!(destination, Some(END + 1000.0 - NOTCH));
 
     let _ = ui.settle(FRAME);
-    assert_eq!(ui.offset(), 20_700.0 - NOTCH);
+    assert_eq!(ui.offset(), END + 1000.0 - NOTCH);
 }

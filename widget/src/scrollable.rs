@@ -1276,9 +1276,6 @@ struct State {
     /// The offsets a wheel animation is relative to: its segment and target
     /// are in pixels from them, so that an instant scroll moves it along.
     wheel_base: Option<(Offset, Offset)>,
-    /// How far the wheel moved the target of a wheel animation, which is the
-    /// most that an instant scroll keeps of what is left to go.
-    wheel_share: Vector,
     last_scrolled: Option<Instant>,
     is_scrollbar_visible: bool,
     last_status: Option<Status>,
@@ -1583,7 +1580,6 @@ impl Default for State {
             last_notified: None,
             notified_animation: None,
             wheel_base: None,
-            wheel_share: Vector::ZERO,
             last_scrolled: None,
             is_scrollbar_visible: true,
             last_status: None,
@@ -2097,9 +2093,8 @@ impl State {
 
     /// Moves the *target* scroll offset by `delta`, for smooth scrolling.
     ///
-    /// The delta is accumulated onto the pending target, if any, so that
-    /// quick wheel movements do not lose their (not yet scrolled) distance;
-    /// the target is then animated via [`State::scroll_smoothly_to`].
+    /// The delta is accumulated onto the pending target, if any; the target
+    /// is then animated via [`State::scroll_smoothly_to`].
     fn scroll_smoothly(
         &mut self,
         delta: Vector<f32>,
@@ -2107,27 +2102,9 @@ impl State {
         content: Size,
         now: Instant,
     ) {
-        self.unanchor(bounds, content);
-        let current = self.position(bounds, content);
+        let (_, destination) = self.pending(delta, bounds, content);
 
-        // Accumulate onto the pending target, if any, so that quick wheel
-        // movements do not lose their (not yet scrolled) distance
-        let target = match self.target {
-            Some(target) => Vector::new(
-                Self::clamp_offset(target.destination.x + delta.x, bounds.width, content.width),
-                Self::clamp_offset(
-                    target.destination.y + delta.y,
-                    bounds.height,
-                    content.height,
-                ),
-            ),
-            None => Vector::new(
-                Self::clamp_offset(current.x + delta.x, bounds.width, content.width),
-                Self::clamp_offset(current.y + delta.y, bounds.height, content.height),
-            ),
-        };
-
-        self.scroll_smoothly_to(Target::absolute(target), bounds, content, now);
+        self.scroll_smoothly_to(Target::absolute(destination), bounds, content, now);
     }
 
     /// Scrolls smoothly to the given `target`.
@@ -2148,74 +2125,42 @@ impl State {
         now: Instant,
     ) {
         self.unanchor(bounds, content);
-
-        let current = self.position(bounds, content);
-        self.animate(target, current, bounds, content, now);
+        self.animate(target, bounds, content, now);
     }
 
     /// Moves the wheel's target by `delta`, relative to the offsets that an
     /// instant scroll sets, taking over any other animation.
     fn glide(&mut self, delta: Vector, bounds: Rectangle, content: Size, now: Instant) {
-        let clamp = |offset: Vector| {
-            Vector::new(
-                Self::clamp_offset(offset.x, bounds.width, content.width),
-                Self::clamp_offset(offset.y, bounds.height, content.height),
-            )
-        };
-
-        // Accumulate onto the pending target, if any, so that quick wheel
-        // movements do not lose their (not yet scrolled) distance
-        let pending = self.absolute_target(bounds, content).map_or_else(
-            || self.position(bounds, content),
-            |target| target.destination,
-        );
-        let destination = clamp(pending + delta);
+        let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
             return;
         }
 
-        // Another animation is taken over from where it was heading
-        if self.wheel_base.is_none() {
-            self.wheel_base = Some(
-                self.target
-                    .map_or((self.offset_x, self.offset_y), |target| {
-                        (target.x, target.y)
-                    }),
-            );
+        self.anchor(bounds, content);
 
-            let origin = self.wheel_origin(bounds, content);
-            self.wheel_share = Vector::ZERO;
-            self.segment.start -= origin;
-            self.target = self
-                .target
-                .map(|target| Target::absolute(target.destination - origin));
-        }
-
-        let origin = self.wheel_origin(bounds, content);
-        let current = self.position(bounds, content) - origin;
-        self.wheel_share += destination - pending;
-
-        self.animate(
-            Target::absolute(destination - origin),
-            current,
-            bounds,
-            content,
-            now,
-        );
+        let target = Target::absolute(destination - self.wheel_origin(bounds, content));
+        self.animate(target, bounds, content, now);
     }
 
-    /// Animates towards `target` from `current`, both in the coordinates of
-    /// the running animation.
-    fn animate(
-        &mut self,
-        target: Target,
-        current: Vector,
-        bounds: Rectangle,
-        content: Size,
-        now: Instant,
-    ) {
+    /// Where the running animation is heading, in absolute offsets, and where
+    /// it would head with `delta` added, so that quick movements do not lose
+    /// their (not yet scrolled) distance.
+    fn pending(&self, delta: Vector, bounds: Rectangle, content: Size) -> (Vector, Vector) {
+        let pending = self.absolute_target(bounds, content).map_or_else(
+            || self.position(bounds, content),
+            |target| target.destination,
+        );
+
+        (pending, Self::clamp(pending + delta, bounds, content))
+    }
+
+    /// Animates towards `target`, in the coordinates of the running
+    /// animation.
+    fn animate(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
         self.fling = None;
+
+        let current = self.position(bounds, content) - self.wheel_origin(bounds, content);
 
         // The scroll is requested between frames; start the animation one
         // nominal frame early so that the first drawn frame already shows
@@ -2341,13 +2286,9 @@ impl State {
         }
 
         let position = self.animated_position(now) + self.wheel_origin(bounds, content);
-        self.offset_x =
-            Offset::Absolute(Self::clamp_offset(position.x, bounds.width, content.width));
-        self.offset_y = Offset::Absolute(Self::clamp_offset(
-            position.y,
-            bounds.height,
-            content.height,
-        ));
+        let position = Self::clamp(position - Point::ORIGIN, bounds, content);
+        self.offset_x = Offset::Absolute(position.x);
+        self.offset_y = Offset::Absolute(position.y);
 
         self.last_frame = Some(now);
         true
@@ -2452,19 +2393,13 @@ impl State {
 
     /// The current absolute offsets.
     fn position(&self, bounds: Rectangle, content: Size) -> Vector {
-        Vector::new(
-            self.offset_x.absolute(bounds.width, content.width),
-            self.offset_y.absolute(bounds.height, content.height),
-        )
+        Target::new(self.offset_x, self.offset_y, bounds, content).destination
     }
 
     /// Where the coordinates of a wheel animation start.
     fn wheel_origin(&self, bounds: Rectangle, content: Size) -> Vector {
         self.wheel_base.map_or(Vector::ZERO, |(x, y)| {
-            Vector::new(
-                x.absolute(bounds.width, content.width),
-                y.absolute(bounds.height, content.height),
-            )
+            Target::new(x, y, bounds, content).destination
         })
     }
 
@@ -2478,10 +2413,28 @@ impl State {
 
         let destination = self.wheel_origin(bounds, content) + target.destination;
 
-        Some(Target::absolute(Vector::new(
-            Self::clamp_offset(destination.x, bounds.width, content.width),
-            Self::clamp_offset(destination.y, bounds.height, content.height),
-        )))
+        Some(Target::absolute(Self::clamp(destination, bounds, content)))
+    }
+
+    /// Makes the running animation, if any, a wheel animation, relative to
+    /// the offsets it was heading to; at rest, to the current ones.
+    fn anchor(&mut self, bounds: Rectangle, content: Size) {
+        if self.wheel_base.is_some() {
+            return;
+        }
+
+        self.wheel_base = Some(
+            self.target
+                .map_or((self.offset_x, self.offset_y), |target| {
+                    (target.x, target.y)
+                }),
+        );
+
+        let origin = self.wheel_origin(bounds, content);
+        self.segment.start -= origin;
+        self.target = self
+            .target
+            .map(|target| Target::absolute(target.destination - origin));
     }
 
     /// Turns a wheel animation into an absolute one, so that another source
@@ -2556,6 +2509,15 @@ impl State {
         self.last_frame = None;
         self.wheel_base = None;
         self.notified_animation = None;
+    }
+
+    /// Clamps absolute scroll offsets to the range in which the given content
+    /// can be scrolled inside the given bounds.
+    fn clamp(offset: Vector, bounds: Rectangle, content: Size) -> Vector {
+        Vector::new(
+            Self::clamp_offset(offset.x, bounds.width, content.width),
+            Self::clamp_offset(offset.y, bounds.height, content.height),
+        )
     }
 
     /// Clamps an absolute scroll offset to the range in which the given content
@@ -3060,7 +3022,8 @@ impl State {
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
-    /// the wheel moves.
+    /// the wheel moves; otherwise each snap keeps only what the wheel has
+    /// left to go.
     fn jump(
         &mut self,
         x: Option<Offset>,
@@ -3073,58 +3036,45 @@ impl State {
             let scrolled = self.position(bounds, content) - self.wheel_origin(bounds, content);
 
             // A jumped axis shows the jump, with what the wheel had left to
-            // go still to come
-            let shift = Vector::new(
-                if x.is_some() { -scrolled.x } else { 0.0 },
-                if y.is_some() { -scrolled.y } else { 0.0 },
-            );
+            // go still to come: at most what the wheel itself added, not what
+            // was left of an animation it took over
+            let axis = |jumped: bool, scrolled: f32, destination: f32| {
+                if jumped {
+                    let rest = destination - scrolled;
 
-            // At most the wheel's own share of it, not that of an animation
-            // it took over
-            let share = |jumped: bool, rest: f32, share: &mut f32| {
-                if !jumped {
-                    return rest;
-                }
-
-                *share = if rest * *share <= 0.0 {
-                    0.0
-                } else if rest.abs() < share.abs() {
-                    rest
+                    (
+                        -scrolled,
+                        rest.clamp(destination.min(0.0), destination.max(0.0)),
+                    )
                 } else {
-                    *share
-                };
-
-                *share
+                    (0.0, destination)
+                }
             };
 
-            self.fling = None;
             self.wheel_base = Some((x.unwrap_or(base_x), y.unwrap_or(base_y)));
-            self.segment.start += shift;
+
+            if let Some(x) = x {
+                self.offset_x = x;
+            }
+
+            if let Some(y) = y {
+                self.offset_y = y;
+            }
 
             if let Some(target) = self.target {
-                let rest = target.destination - scrolled;
-                let kept = Vector::new(
-                    share(x.is_some(), rest.x, &mut self.wheel_share.x),
-                    share(y.is_some(), rest.y, &mut self.wheel_share.y),
-                );
-                let destination = Target::absolute(scrolled + shift + kept);
+                let (shift_x, x) = axis(x.is_some(), scrolled.x, target.destination.x);
+                let (shift_y, y) = axis(y.is_some(), scrolled.y, target.destination.y);
+                let shift = Vector::new(shift_x, shift_y);
 
-                if kept == rest {
-                    self.target = Some(destination);
-                } else {
-                    self.target = Some(Target::absolute(target.destination + shift));
+                self.segment.start += shift;
+                self.target = Some(Target::absolute(target.destination + shift));
+
+                let destination = Target::absolute(Vector::new(x, y));
+
+                if Some(destination) != self.target {
                     self.retarget(destination, bounds, content, now());
                 }
             }
-
-            let position = self.wheel_origin(bounds, content) + scrolled + shift;
-            self.offset_x =
-                Offset::Absolute(Self::clamp_offset(position.x, bounds.width, content.width));
-            self.offset_y = Offset::Absolute(Self::clamp_offset(
-                position.y,
-                bounds.height,
-                content.height,
-            ));
 
             return;
         }

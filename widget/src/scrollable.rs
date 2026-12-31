@@ -2138,7 +2138,15 @@ impl State {
 
         if destination == pending {
             // The wheel still stops a fling on an axis it can scroll
-            if delta != Vector::ZERO {
+            let can_scroll = |scrollbar: Option<&Scrollbar>, viewport: f32, content: f32| {
+                scrollbar.is_some() && content > viewport
+            };
+
+            if (delta.x != 0.0
+                && can_scroll(self.direction.horizontal(), bounds.width, content.width))
+                || (delta.y != 0.0
+                    && can_scroll(self.direction.vertical(), bounds.height, content.height))
+            {
                 self.fling = None;
             }
 
@@ -2216,12 +2224,32 @@ impl State {
         // the current velocity; from an edge, at rest, if it is past one
         let origin = self.wheel_origin(bounds, content);
         let position = self.animated_position(now);
-        let start = Point::ORIGIN
-            + (Self::clamp(position - Point::ORIGIN + origin, bounds, content) - origin);
-        let velocity = if start == position {
-            self.animated_velocity(now)
+        let absolute = position - Point::ORIGIN + origin;
+        let clamped = Self::clamp(absolute, bounds, content);
+
+        let (start, velocity) = if clamped == absolute {
+            (position, self.animated_velocity(now))
         } else {
-            0.0
+            // The velocity is along the largest dimension of the segment
+            let ongoing = self
+                .target
+                .map_or(Vector::ZERO, |target| target.destination)
+                - (self.segment.start - Point::ORIGIN);
+            let is_x = ongoing.x.abs() > ongoing.y.abs();
+            let is_stopped = if is_x {
+                clamped.x != absolute.x
+            } else {
+                clamped.y != absolute.y
+            };
+
+            (
+                Point::ORIGIN + (clamped - origin),
+                if is_stopped {
+                    0.0
+                } else {
+                    self.animated_velocity(now)
+                },
+            )
         };
         let new = Vector::new(
             target.destination.x - start.x,
@@ -2286,10 +2314,19 @@ impl State {
             let clamped = Self::clamp(resolved.destination, bounds, content);
 
             if clamped != target.destination {
-                let resolved = if clamped == resolved.destination {
-                    resolved
-                } else {
-                    Target::absolute(clamped)
+                // Keep the offsets of an axis within the edges (e.g. a snap)
+                let axis = |offset: Offset, resolved: f32, clamped: f32| {
+                    if resolved == clamped {
+                        offset
+                    } else {
+                        Offset::Absolute(clamped)
+                    }
+                };
+
+                let resolved = Target {
+                    x: axis(target.x, resolved.destination.x, clamped.x),
+                    y: axis(target.y, resolved.destination.y, clamped.y),
+                    destination: clamped,
                 };
 
                 self.retarget(resolved, bounds, content, now);
@@ -2315,6 +2352,18 @@ impl State {
             bounds,
             content,
         );
+
+        // A wheel animation held at an edge, e.g. after the content shrank,
+        // has nothing left to show
+        if self.wheel_base.is_some()
+            && self
+                .absolute_target(bounds, content)
+                .map(|target| target.destination)
+                == Some(position)
+        {
+            self.settle(bounds, content);
+            return false;
+        }
         self.offset_x = Offset::Absolute(position.x);
         self.offset_y = Offset::Absolute(position.y);
 

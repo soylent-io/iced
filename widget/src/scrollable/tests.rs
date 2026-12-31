@@ -1412,7 +1412,7 @@ fn a_snap_near_the_end_of_a_notch_keeps_following() {
 
     // Deep in the notch's ease-out, the app snaps to the end
     loop {
-        assert!(ui.frame(FRAME), "no frame with less than a pixel left");
+        assert!(ui.frame(FRAME), "no frame with less than half a pixel left");
 
         if NOTCH - (END - ui.offset()) < 0.5 {
             break;
@@ -1425,4 +1425,46 @@ fn a_snap_near_the_end_of_a_notch_keeps_following() {
     let _ = ui.settle(FRAME);
 
     assert_eq!(ui.offset(), END + 1000.0);
+}
+
+#[test]
+fn a_second_notch_keeps_the_velocity() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(1234.5, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    ui.wheel(-1.0);
+
+    for _ in 0..3 {
+        assert!(ui.frame(FRAME));
+    }
+
+    let before = ui.offset();
+    assert!(ui.frame(FRAME));
+    let moved = ui.offset() - before;
+
+    ui.wheel(-1.0);
+    let before = ui.offset();
+    assert!(ui.frame(FRAME));
+
+    assert!(
+        ui.offset() - before > moved * 0.5,
+        "{} vs {moved}",
+        ui.offset() - before
+    );
+}
+
+#[test]
+fn a_tilt_notch_does_not_stop_a_vertical_fling() {
+    let mut ui = Ui::new(list(20_000));
+    ui.flick(START, Vector::new(0.0, -200.0));
+    assert!(ui.frame(FRAME));
+
+    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 1.0, y: 0.0 },
+    }));
+    let before = ui.offset();
+    let _ = ui.frame(FRAME);
+
+    assert!(ui.offset() > before, "{} <= {before}", ui.offset());
 }

@@ -345,23 +345,21 @@ where
                 let regions = state.paragraph.span_bounds(index);
                 let size = span.size.or(self.size).unwrap_or(renderer.text_size());
 
-                let line_height = span
-                    .line_height
-                    .or(self.line_height)
-                    .unwrap_or_else(|| renderer.line_height())
-                    .to_absolute(size);
-
                 let color = span.color.or(style.color).unwrap_or(defaults.text_color);
 
-                let baseline =
-                    translation + Vector::new(0.0, size.0 + (line_height.0 - size.0) / 2.0);
+                // The regions span the font's ink, from its ascent to its
+                // descent; the descent of common fonts is about a fifth of
+                // the size
+                let baseline = |bounds: &Rectangle| {
+                    Point::new(bounds.x, bounds.y + bounds.height - size.0 * 0.2) + translation
+                };
 
                 if span.underline || is_hovered_link {
                     for bounds in &regions {
                         renderer.fill_quad(
                             renderer::Quad {
                                 bounds: Rectangle::new(
-                                    bounds.position() + baseline,
+                                    baseline(bounds) + Vector::new(0.0, 1.0),
                                     Size::new(bounds.width, 1.0),
                                 ),
                                 ..Default::default()
@@ -376,7 +374,7 @@ where
                         renderer.fill_quad(
                             renderer::Quad {
                                 bounds: Rectangle::new(
-                                    bounds.position() + baseline - Vector::new(0.0, size.0 / 2.0),
+                                    baseline(bounds) - Vector::new(0.0, size.0 * 0.3),
                                     Size::new(bounds.width, 1.0),
                                 ),
                                 ..Default::default()

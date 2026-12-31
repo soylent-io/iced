@@ -2158,7 +2158,7 @@ impl State {
         let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
-            // Against an edge, the wheel still stops a fling
+            // A notch on an axis that scrolls still stops a fling
             if (delta.x != 0.0 && content.width > bounds.width)
                 || (delta.y != 0.0 && content.height > bounds.height)
             {
@@ -2263,22 +2263,10 @@ impl State {
         } else {
             ongoing.y
         };
-        let (along, absolute, clamped, viewport, length) = if new.x.abs() > new.y.abs() {
-            (
-                ongoing.x,
-                absolute.x,
-                clamped.x,
-                bounds.width,
-                content.width,
-            )
+        let (along, major_start, viewport, length) = if new.x.abs() > new.y.abs() {
+            (ongoing.x, clamped.x, bounds.width, content.width)
         } else {
-            (
-                ongoing.y,
-                absolute.y,
-                clamped.y,
-                bounds.height,
-                content.height,
-            )
+            (ongoing.y, clamped.y, bounds.height, content.height)
         };
         let velocity = if ongoing_major == 0.0 {
             0.0
@@ -2286,9 +2274,8 @@ impl State {
             self.animated_velocity(now) * along / ongoing_major
         };
         let end = (length - viewport).max(0.0);
-        let is_into_edge = absolute != clamped
-            || (clamped <= 0.0 && velocity < 0.0)
-            || (clamped >= end && velocity > 0.0);
+        let is_into_edge =
+            (major_start <= 0.0 && velocity < 0.0) || (major_start >= end && velocity > 0.0);
         let velocity = if is_into_edge { 0.0 } else { velocity };
 
         // The signed dimension with the largest magnitude, like Chromium's

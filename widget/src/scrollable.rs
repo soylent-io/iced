@@ -1267,7 +1267,8 @@ struct State {
     last_frame: Option<Instant>,
     trail: Trail,
     fling: Option<Fling>,
-    /// The fling the finger stopped, for the next fling to carry on.
+    /// The fling the finger stopped, for its flick to carry on; the window
+    /// starts at the fling's last frame.
     stopped_fling: Option<Fling>,
     last_translation: Vector,
     interaction: Interaction,
@@ -2528,8 +2529,7 @@ impl State {
     /// Instant programmatic scrolling moves a wheel animation along instead;
     /// see [`State::jump`].
     fn cancel(&mut self) {
-        // A touch drag scrolls too: the stopped fling is kept for its flick
-        self.fling = None;
+        self.stop_fling();
         self.end_animation();
     }
 
@@ -3194,7 +3194,9 @@ impl State {
         keeps_wheel: bool,
     ) {
         // No flick carries on a fling stopped before the jump
-        self.stopped_fling = None;
+        if x.is_some() || y.is_some() {
+            self.stopped_fling = None;
+        }
 
         if let Some((base_x, base_y)) = self.wheel_base
             && keeps_wheel
@@ -3731,6 +3733,8 @@ impl State {
                 update.request_redraw = self.fling.is_some();
             }
 
+            // A tap stops a fling for good
+            self.stopped_fling = None;
             self.interaction = Interaction::None;
             return update;
         }
@@ -3932,7 +3936,10 @@ impl State {
                         };
                         let before = offsets(self);
 
+                        // The drag keeps the fling it stopped, for its flick
+                        let stopped_fling = self.stopped_fling.take();
                         self.scroll(direction.align(delta), bounds, content);
+                        self.stopped_fling = stopped_fling;
 
                         self.source = Some(Source::Touch);
 

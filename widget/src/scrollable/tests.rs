@@ -1596,3 +1596,27 @@ fn a_jump_before_the_flick_carries_nothing() {
 
     assert!((after - flicked(FLICK)).abs() < 1.0, "{after}");
 }
+
+#[test]
+fn a_flick_after_a_tap_stop_carries_nothing() {
+    let mut ui = Ui::new(list(200_000));
+    ui.operate(scroll_to(100_000.0, Animation::Instant));
+    ui.flick(START, FLICK);
+    let _ = ui.frame(FRAME);
+
+    ui.touch(press, START);
+    ui.lift(START);
+    ui.flick(START, FLICK);
+    let after = ui.fling_velocity();
+
+    assert!((after - flicked(FLICK)).abs() < 1.0, "{after}");
+}
+
+#[test]
+fn a_second_finger_keeps_the_carry() {
+    let with_second = caught_and_flicked(0, FLICK, |ui| {
+        ui.finger(2, press, Point::new(50.0, 50.0));
+    });
+
+    assert!(with_second > flicked(FLICK) * 1.5, "{with_second}");
+}

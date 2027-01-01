@@ -396,6 +396,8 @@ struct Internal<T, R: text::Renderer> {
     hovered_option: Option<usize>,
     /// Whether the hovered option is the default first one nobody chose.
     default_hover: bool,
+    /// Whether new options moved the hover to another option unreported.
+    hover_moved: bool,
     option_matchers: Vec<String>,
     filtered_options: Vec<T>,
     version: u64,
@@ -514,6 +516,7 @@ where
             option_matchers: Vec::new(),
             hovered_option: Some(0),
             default_hover: true,
+            hover_moved: false,
             version: 0,
         })
     }
@@ -540,14 +543,12 @@ where
                 // The mouse moves the hover through the menu, unseen here
                 let is_chosen = !(state.default_hover && state.hovered_option == Some(0));
 
-                let chosen = if is_chosen {
-                    state
-                        .filtered_options
-                        .get(state.hovered_option())
-                        .map(T::to_string)
-                } else {
-                    None
-                };
+                let hovered = state
+                    .filtered_options
+                    .get(state.hovered_option())
+                    .map(T::to_string);
+
+                let chosen = hovered.clone().filter(|_| is_chosen);
 
                 state.filter(&self.state.options, &state.editor.input.value());
 
@@ -561,6 +562,12 @@ where
                     Some(index) => state.choose(index),
                     None => state.hover_default(),
                 }
+
+                // Reported by the next update, which has a shell
+                state.hover_moved |= state
+                    .filtered_options
+                    .get(state.hovered_option())
+                    .is_some_and(|option| hovered.as_ref() != Some(&option.to_string()));
             }
         }
     }
@@ -576,6 +583,16 @@ where
         _viewport: &Rectangle,
     ) {
         let internal = tree.state.downcast_mut::<Internal<T, Renderer>>();
+
+        if internal.hover_moved {
+            internal.hover_moved = false;
+
+            if let Some(on_option_hovered) = &self.on_option_hovered
+                && let Some(option) = internal.filtered_options.get(internal.hovered_option())
+            {
+                shell.publish(on_option_hovered(option.clone()));
+            }
+        }
 
         // An operation may have focused it, before this event edits
         self.open(internal, shell);

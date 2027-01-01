@@ -254,6 +254,28 @@ fn new_options_hover_their_first_unless_one_was_chosen() {
 }
 
 #[test]
+fn new_options_report_a_moved_hover() {
+    let hovering =
+        |state| combo(state).on_option_hovered(|option: String| format!("hover:{option}"));
+
+    let first = combo_box::State::new(vec!["other-lite".to_owned(), "other".to_owned()]);
+    let second = combo_box::State::new(vec!["other".to_owned(), "other-lite".to_owned()]);
+
+    let mut simulator = opened(hovering(&first));
+    let _ = simulator.typewrite("other");
+
+    let mut simulator = simulator.rebuild(hovering(&second));
+    redraw(&mut simulator);
+
+    let hovers: Vec<String> = simulator
+        .into_messages()
+        .filter(|message| message.starts_with("hover:"))
+        .collect();
+
+    assert_eq!(hovers.last().map(String::as_str), Some("hover:other"));
+}
+
+#[test]
 fn new_options_without_the_hovered_option_hover_the_first() {
     let first = fruits();
     let second = combo_box::State::new(vec!["apple".to_owned(), "cherry".to_owned()]);

@@ -616,6 +616,9 @@ impl<Link> PartialEq for Span<'_, Link> {
             && self.line_height == other.line_height
             && self.font == other.font
             && self.color == other.color
+            && self.underline == other.underline
+            && self.strikethrough == other.strikethrough
+            && self.link.is_some() == other.link.is_some()
     }
 }
 

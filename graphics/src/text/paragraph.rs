@@ -485,9 +485,8 @@ impl core::text::Paragraph for Paragraph {
             }
 
             let (Some(decoration), Some((left, right))) = (metrics, extent) else {
-                // Spans are laid out in order, so a line without this one
-                // after a line with it ends it
-                if !decorations.is_empty() {
+                // Spans are laid out in order, so a later span ends this one
+                if line.glyphs.iter().any(|glyph| glyph.metadata > index) {
                     break;
                 }
 
@@ -895,5 +894,13 @@ mod tests {
         assert!((decorations[1].underline.y - underline.y - line_height).abs() < 1e-2);
         assert!(paragraph.span_decorations(0).is_empty());
         assert!(paragraph.span_decorations(2).is_empty());
+    }
+
+    /// A blank line inside a span doesn't end its decorations.
+    #[test]
+    fn span_decorations_cross_blank_lines() {
+        let paragraph = rich_paragraph(&[Span::new("a\n\nb").underline(true), Span::new("c")]);
+
+        assert_eq!(paragraph.span_decorations(0).len(), 2);
     }
 }

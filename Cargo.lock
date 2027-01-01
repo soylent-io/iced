@@ -2336,6 +2336,7 @@ dependencies = [
  "half",
  "iced_core",
  "iced_futures",
+ "iced_twemoji",
  "image",
  "kamadak-exif",
  "log",
@@ -2432,6 +2433,10 @@ dependencies = [
  "log",
  "rfd",
 ]
+
+[[package]]
+name = "iced_twemoji"
+version = "0.15.0-dev"
 
 [[package]]
 name = "iced_vello_cpu"

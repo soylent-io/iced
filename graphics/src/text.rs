@@ -251,7 +251,10 @@ fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
     if !has_emoji {
         log::info!("Using the bundled Twemoji font for emoji");
 
-        fonts.insert(0, cosmic_text::fontdb::Source::Binary(Arc::new(TWEMOJI)));
+        fonts.insert(
+            0,
+            cosmic_text::fontdb::Source::Binary(Arc::new(iced_twemoji::FONT)),
+        );
     }
 
     #[cfg(not(feature = "android-emoji"))]
@@ -259,11 +262,6 @@ fn android_fonts() -> Vec<cosmic_text::fontdb::Source> {
 
     fonts
 }
-
-/// Mozilla's Twemoji font, with COLRv0 layers. Font Apache-2.0 by Mozilla,
-/// art CC-BY 4.0 by Twitter; see `fonts/LICENSE-Twemoji.md`.
-#[cfg(any(all(target_os = "android", feature = "android-emoji"), test))]
-const TWEMOJI: &[u8] = include_bytes!("../fonts/Twemoji.Mozilla.ttf");
 
 /// Whether a font has color glyphs that iced can draw: bitmaps (`CBDT`,
 /// `sbix`) or COLRv0 layers. Of a collection, every font must.
@@ -729,7 +727,7 @@ mod tests {
 
     #[test]
     fn colr_v0_and_bitmaps_are_drawable() {
-        assert!(is_drawable_emoji(&mut Cursor::new(TWEMOJI)).unwrap());
+        assert!(is_drawable_emoji(&mut Cursor::new(iced_twemoji::FONT)).unwrap());
         assert!(is_drawable_emoji(&mut font(*b"CBDT", &[0, 3])).unwrap());
         assert!(is_drawable_emoji(&mut font(*b"COLR", &[0, 0])).unwrap());
     }

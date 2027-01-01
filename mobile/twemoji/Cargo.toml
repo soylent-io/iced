@@ -1,0 +1,13 @@
+[package]
+name = "iced_twemoji"
+description = "Mozilla's Twemoji font (COLRv0) for iced on Android"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license = "Apache-2.0 AND CC-BY-4.0"
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

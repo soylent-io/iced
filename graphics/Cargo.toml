@@ -23,11 +23,13 @@ image = ["dep:image", "kamadak-exif"]
 svg = []
 web-colors = []
 fira-sans = []
-android-emoji = []
+android-emoji = ["dep:iced_twemoji"]
 
 [dependencies]
 iced_core.workspace = true
 iced_futures.workspace = true
+iced_twemoji.workspace = true
+iced_twemoji.optional = true
 
 bitflags.workspace = true
 bytemuck.workspace = true
@@ -52,3 +54,6 @@ objc2-core-foundation.workspace = true
 objc2-core-foundation.features = ["CFArray", "CFURL"]
 objc2-core-text.workspace = true
 objc2-core-text.features = ["CTFontCollection", "CTFontDescriptor"]
+
+[dev-dependencies]
+iced_twemoji.workspace = true

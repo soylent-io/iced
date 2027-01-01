@@ -309,7 +309,8 @@ iced = { ..., features = ["android-emoji"] }
 The font is Apache-2.0; its art is CC-BY 4.0 and requires credit. An app
 with the feature must show "Twemoji by Twitter, CC-BY 4.0" with a link to
 the license (https://creativecommons.org/licenses/by/4.0/), e.g. on an About
-screen. See `graphics/fonts/LICENSE-Twemoji.md`. Without it, emoji on
+screen. See `mobile/twemoji/LICENSE.md`. The font lives in the `iced_twemoji`
+crate, which only the feature pulls in. Without it, emoji on
 Android 15+ show in black and white where the symbol fonts have them, and as
 boxes elsewhere.
 

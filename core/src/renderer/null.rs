@@ -206,6 +206,10 @@ impl text::Editor for () {
         Size::ZERO
     }
 
+    fn fits(&self) -> bool {
+        true
+    }
+
     fn update(
         &mut self,
         _new_bounds: Size,

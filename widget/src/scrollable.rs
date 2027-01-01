@@ -2254,20 +2254,20 @@ impl State {
         self.move_by(delta, bounds, content);
     }
 
-    /// Moves the offsets by `delta`, within the content.
+    /// Moves the offsets by `delta`, within the content; an axis it does
+    /// not move keeps its offset, e.g. a snap.
     fn move_by(&mut self, delta: Vector<f32>, bounds: Rectangle, content: Size) {
-        if bounds.height < content.height {
-            self.offset_y = Offset::Absolute(
-                (self.offset_y.absolute(bounds.height, content.height) + delta.y)
-                    .clamp(0.0, content.height - bounds.height),
-            );
-        }
+        for axis in [Axis::X, Axis::Y] {
+            let (viewport, length) = (axis.length(bounds), axis.length(content));
+            let delta = axis.get(delta);
 
-        if bounds.width < content.width {
-            self.offset_x = Offset::Absolute(
-                (self.offset_x.absolute(bounds.width, content.width) + delta.x)
-                    .clamp(0.0, content.width - bounds.width),
-            );
+            if delta != 0.0 && viewport < length {
+                let offset = self.offset_mut(axis);
+
+                *offset = Offset::Absolute(
+                    (offset.absolute(viewport, length) + delta).clamp(0.0, length - viewport),
+                );
+            }
         }
     }
 

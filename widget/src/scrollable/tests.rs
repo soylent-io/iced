@@ -1825,3 +1825,32 @@ fn a_jump_across_a_drag_keeps_the_carry() {
 
     assert!(ui.fling_velocity() > flicked(FLICK) * 1.5);
 }
+
+/// Snaps the list to the end of its horizontal axis.
+fn to_right_end() -> impl Operation {
+    operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: Some(1.0),
+            y: None,
+        },
+        Animation::Instant,
+    )
+}
+
+#[test]
+fn a_vertical_scroll_keeps_a_horizontal_snap() {
+    let mut ui = Ui::new(grid(1_000, 20_000));
+    ui.operate(to_right_end());
+    let _ = ui.settle(FRAME);
+
+    ui.cursor = mouse::Cursor::Available(START);
+    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: 0.0, y: -50.0 },
+    }));
+
+    let mut ui = ui.rebuild(grid(2_000, 20_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list"), Vector::new(1_700.0, 50.0));
+}

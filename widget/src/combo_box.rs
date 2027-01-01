@@ -593,9 +593,12 @@ where
                 if let Some(on_open) = self.on_open.take() {
                     shell.publish(on_open);
                 }
-            } else if let Some(on_close) = self.on_close.take() {
+            } else {
                 internal.editor.input.overwrite(&self.selection);
-                shell.publish(on_close);
+
+                if let Some(on_close) = self.on_close.take() {
+                    shell.publish(on_close);
+                }
             }
         }
 

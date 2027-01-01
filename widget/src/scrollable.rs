@@ -2217,6 +2217,16 @@ impl State {
         notification
     }
 
+    /// Builds a [`Scroll`] notification for a frame of the running animation;
+    /// a programmatic one is not the user's scroll.
+    fn notify_step(&mut self, bounds: Rectangle, content: Size) -> Option<Scroll> {
+        if matches!(self.source, Some(Source::Operation | Source::Action)) {
+            self.notify_viewport(bounds, content)
+        } else {
+            self.notify_scroll(bounds, content)
+        }
+    }
+
     /// Builds a [`Scroll`] notification for the current viewport, if it changed
     /// since the last one, recording it so that it is not reported again.
     fn notify_viewport(&mut self, bounds: Rectangle, content: Size) -> Option<Scroll> {
@@ -2631,7 +2641,7 @@ impl State {
             // guards against stepping twice for the same instant
             if self.last_frame != Some(*now)
                 && self.step(*now, bounds, content)
-                && let Some(notification) = self.notify_scroll(bounds, content)
+                && let Some(notification) = self.notify_step(bounds, content)
             {
                 interact.scroll = Some(notification);
             }
@@ -2977,24 +2987,36 @@ impl State {
 
                 let delta = direction.align(delta);
 
+                let motion = |state: &Self| {
+                    (
+                        state.target.map(|target| target.destination),
+                        state.offset_x,
+                        state.offset_y,
+                    )
+                };
+                let before = motion(self);
+
                 if smooth_scroll && is_significant {
                     self.scroll_smoothly(delta, bounds, content, Instant::now());
                 } else {
                     self.scroll(delta, bounds, content);
                 }
 
-                self.source = Some(Source::Wheel);
-
-                let notification = self.notify_scroll(bounds, content);
+                // A notch that changes nothing is left to an enclosing
+                // scrollable, unless the wheel scrolls this one already
+                let notification = if motion(self) == before {
+                    None
+                } else {
+                    self.source = Some(Source::Wheel);
+                    self.notify_scroll(bounds, content)
+                };
                 let has_scrolled = notification.is_some();
 
                 if let Some(notification) = notification {
                     update.scroll = Some(notification);
                 }
 
-                let in_transaction = self.last_scrolled.is_some() || self.target.is_some();
-
-                if has_scrolled || in_transaction {
+                if has_scrolled || self.last_scrolled.is_some() {
                     update.capture = true;
                 }
 

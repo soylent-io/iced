@@ -16,7 +16,7 @@ use iced_widget::scrollable::{
     AbsoluteOffset, Action, Anchor, Direction, RelativeOffset, Scroll, Scrollable, Scrollbar,
     Source, Viewport,
 };
-use iced_widget::{Space, space};
+use iced_widget::{Column, Space, space};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -1959,4 +1959,54 @@ fn on_scroll_action_can_scroll() {
     // message is the move to 1000 px requested by the handler
     assert_eq!(offsets, vec![1000.0]);
     assert!(sources.into_iter().all(|source| source == Source::Action));
+}
+
+#[test]
+fn notch_that_changes_nothing_during_a_smooth_snap_reaches_the_outer_scrollable() {
+    let inner = Scrollable::new(space().height(3000))
+        .id("inner")
+        .width(Length::Fill)
+        .height(100)
+        .on_scroll(Some);
+
+    let outer = Scrollable::new(
+        Column::new()
+            .push(inner)
+            // Filler below, which fits
+            .push(Scrollable::new(space().height(3000)).height(3000)),
+    )
+    .id("outer")
+    .width(Length::Fill)
+    .height(200)
+    .on_scroll(Some);
+
+    let mut simulator = simulate(outer);
+    simulator.point_at(Point::new(500.0, 50.0));
+
+    let mut operation = operation::scrollable::snap_to(
+        Id::new("inner"),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        operation::Animation::Smooth,
+    );
+
+    simulator.operate(&mut operation);
+
+    let mut instant = Instant::now();
+
+    step_frames(&mut simulator, &mut instant, 2);
+
+    // Down, where the inner scrollable is heading already
+    let _ = simulator.scroll(ScrollDelta::Lines { x: 0.0, y: -1.0 });
+    step_frames(&mut simulator, &mut instant, 60);
+
+    let outer: Vec<f32> = simulator
+        .into_messages()
+        .filter(|scroll| scroll.viewport.bounds.height == 200.0)
+        .map(|scroll| scroll.viewport.absolute_offset().y)
+        .collect();
+
+    assert_eq!(outer.last(), Some(&px(1.0)), "{outer:?}");
 }

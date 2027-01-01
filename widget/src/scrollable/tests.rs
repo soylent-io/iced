@@ -2007,3 +2007,48 @@ fn a_notch_past_a_shrunk_end_moves_on_at_once() {
     let _ = ui.settle(FRAME);
     assert_eq!(ui.offset(), 1000.0 - NOTCH);
 }
+
+/// How far the list moves along each axis in one frame.
+fn frame_step(ui: &mut Ui) -> Vector {
+    let before = ui.offset_of("list");
+    assert!(ui.frame(FRAME));
+
+    ui.offset_of("list") - before
+}
+
+#[test]
+fn a_notch_across_keeps_the_velocity_of_the_other_axis() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(0.0, -1.0);
+
+    for _ in 0..3 {
+        assert!(ui.frame(FRAME));
+    }
+
+    let before = frame_step(&mut ui).y;
+
+    ui.wheel_both(-1.0, 0.0);
+    let after = frame_step(&mut ui).y;
+
+    assert!(after > before * 0.5, "{after} vs {before}");
+}
+
+#[test]
+fn a_notch_across_starts_from_rest() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(-1.0, 0.0);
+    let alone = frame_step(&mut ui).x;
+
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(0.0, -3.0);
+
+    for _ in 0..3 {
+        assert!(ui.frame(FRAME));
+    }
+
+    ui.wheel_both(-1.0, 0.0);
+    let across = frame_step(&mut ui).x;
+
+    // From rest, if a little quicker in the shorter segment of the run
+    assert!(across < alone * 2.0, "{across} vs {alone}");
+}

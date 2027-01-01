@@ -1288,8 +1288,6 @@ struct Glide {
     y: Lane,
     started: Instant,
     duration: f32,
-    /// The initial slope of the easing curve.
-    slope: f32,
 }
 
 impl Glide {
@@ -1300,7 +1298,6 @@ impl Glide {
             y: Lane::at(y),
             started: now,
             duration: 1.0,
-            slope: 0.0,
         }
     }
 
@@ -1325,12 +1322,14 @@ impl Glide {
 
     /// Where the lanes are at `now`, in pixels from their bases.
     fn position_at(&self, now: Instant) -> Vector {
-        let eased = State::smooth_scroll_progress(self.progress(now), self.slope);
+        let progress = self.progress(now);
 
-        Vector::new(
-            self.x.start + (self.x.end - self.x.start) * eased,
-            self.y.start + (self.y.end - self.y.start) * eased,
-        )
+        let position = |lane: &Lane| {
+            lane.start
+                + (lane.end - lane.start) * State::smooth_scroll_progress(progress, lane.slope)
+        };
+
+        Vector::new(position(&self.x), position(&self.y))
     }
 
     /// The velocity of the lanes at `now`, in pixels per second.
@@ -1341,12 +1340,12 @@ impl Glide {
             return Vector::ZERO;
         }
 
-        let slope = State::smooth_scroll_curve_slope(progress, self.slope) / self.duration;
+        let velocity = |lane: &Lane| {
+            (lane.end - lane.start) * State::smooth_scroll_curve_slope(progress, lane.slope)
+                / self.duration
+        };
 
-        Vector::new(
-            (self.x.end - self.x.start) * slope,
-            (self.y.end - self.y.start) * slope,
-        )
+        Vector::new(velocity(&self.x), velocity(&self.y))
     }
 }
 
@@ -1360,6 +1359,8 @@ struct Lane {
     start: f32,
     /// Where the segment ends, in pixels from the base.
     end: f32,
+    /// The initial slope of the segment's easing curve.
+    slope: f32,
     /// Where the lane rests, in pixels from the base.
     rest: f32,
     /// Where the lane was last drawn, in pixels from the base.
@@ -1376,6 +1377,7 @@ impl Lane {
             base,
             start: 0.0,
             end: 0.0,
+            slope: 0.0,
             rest: 0.0,
             drawn: 0.0,
             is_delta: false,
@@ -1395,6 +1397,7 @@ impl Lane {
     fn stop(&mut self) {
         self.start = self.drawn;
         self.end = self.drawn;
+        self.slope = 0.0;
         self.rest = self.drawn;
     }
 
@@ -2412,28 +2415,33 @@ impl State {
         let position = glide.position_at(now);
         let velocity = glide.velocity_at(now);
 
-        // Start from the current position, within the edges
-        let mut start = Vector::ZERO;
-        let mut clamped = Vector::ZERO;
+        // Each lane starts from where it is, within the edges, and at its
+        // velocity; none into an edge
         let mut distance = Vector::ZERO;
+        let mut speed = Vector::ZERO;
 
         for axis in [Axis::X, Axis::Y] {
             let (viewport, length) = (axis.length(bounds), axis.length(content));
-            let lane = glide.lane(axis);
+            let lane = glide.lane_mut(axis);
             let origin = lane.origin(viewport, length);
             let current = axis.get(position);
             let absolute = origin + current;
             let within = Self::clamp_offset(absolute, viewport, length);
+            let end = (length - viewport).max(0.0);
+            let velocity = axis.get(velocity);
 
-            let from = if within == absolute {
+            lane.start = if within == absolute {
                 current
             } else {
                 within - origin
             };
+            lane.end = lane.rest;
 
-            *axis.get_mut(&mut start) = from;
-            *axis.get_mut(&mut clamped) = within;
-            *axis.get_mut(&mut distance) = lane.rest - from;
+            let is_into_edge =
+                (within <= 0.0 && velocity < 0.0) || (within >= end && velocity > 0.0);
+
+            *axis.get_mut(&mut distance) = lane.end - lane.start;
+            *axis.get_mut(&mut speed) = if is_into_edge { 0.0 } else { velocity };
         }
 
         // The signed dimension with the largest magnitude, like Chromium's
@@ -2443,14 +2451,7 @@ impl State {
             Axis::Y
         };
         let max_dimension = major.get(distance);
-
-        // The current velocity along it; none into an edge
-        let velocity = major.get(velocity);
-        let end = (major.length(content) - major.length(bounds)).max(0.0);
-        let major_start = major.get(clamped);
-        let is_into_edge =
-            (major_start <= 0.0 && velocity < 0.0) || (major_start >= end && velocity > 0.0);
-        let velocity = if is_into_edge { 0.0 } else { velocity };
+        let velocity = major.get(speed);
 
         // The new duration, bounded so that a small delta added at high
         // velocity does not "rubber band"; a bound with the wrong sign means
@@ -2464,13 +2465,6 @@ impl State {
             }
         }
 
-        for axis in [Axis::X, Axis::Y] {
-            let lane = glide.lane_mut(axis);
-
-            lane.start = axis.get(start);
-            lane.end = lane.rest;
-        }
-
         self.glide = Some(glide);
 
         if max_dimension.abs() < 0.01 || duration < 0.01 {
@@ -2479,10 +2473,22 @@ impl State {
             return;
         }
 
-        // Adjust the initial slope of the new segment so that it starts with
-        // the current velocity
-        glide.slope = (velocity * (duration / max_dimension))
-            .clamp(-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP);
+        // Adjust the initial slope of each lane so that it starts with its
+        // velocity; a minor lane no more steeply than the major one can
+        for axis in [Axis::X, Axis::Y] {
+            let lane = glide.lane_mut(axis);
+            let distance = axis.get(distance);
+
+            lane.slope = if distance.abs() < 0.01 {
+                0.0
+            } else {
+                (axis.get(speed) * (duration / distance)).clamp(
+                    -SMOOTH_SCROLL_SLOPE_CLAMP,
+                    SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND,
+                )
+            };
+        }
+
         glide.started = now;
         glide.duration = duration;
 

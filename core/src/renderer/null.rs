@@ -147,6 +147,10 @@ impl text::Paragraph for () {
         vec![]
     }
 
+    fn span_decorations(&self, _index: usize) -> Vec<text::paragraph::Decoration> {
+        vec![]
+    }
+
     fn select(&mut self, _start: Point, _end: Point, _target: text::Target) {}
     fn select_all(&mut self) {}
     fn deselect(&mut self) {}

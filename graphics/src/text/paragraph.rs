@@ -1,6 +1,7 @@
 //! Draw paragraphs.
 use crate::core;
 use crate::core::alignment;
+use crate::core::text::paragraph::Decoration;
 use crate::core::text::{
     Alignment, Ellipsis, Hit, LineHeight, Shaping, Span, Target, Text, Wrapping,
 };
@@ -192,6 +193,21 @@ impl core::text::Paragraph for Paragraph {
                     start: span.padding.left,
                     end: span.padding.right,
                 });
+
+                // Only for the decoration metrics in the layout, which
+                // `span_decorations` reads; iced draws the strokes itself.
+                // Links may be underlined on hover.
+                let attrs = if span.underline || span.link.is_some() {
+                    attrs.underline(cosmic_text::UnderlineStyle::Single)
+                } else {
+                    attrs
+                };
+
+                let attrs = if span.strikethrough {
+                    attrs.strikethrough()
+                } else {
+                    attrs
+                };
 
                 (span.text.as_ref(), attrs.metadata(i))
             }),
@@ -392,29 +408,8 @@ impl core::text::Paragraph for Paragraph {
         let mut current = None;
         let mut current_baseline = 0.0;
 
-        let mut y = 0.0;
-        let buffer_height = internal.buffer.metrics().line_height;
-        let glyphs = internal
-            .buffer
-            .lines
-            .iter()
-            .filter_map(|paragraph| paragraph.layout_opt().map(Vec::as_slice))
-            .flat_map(|lines| lines.iter())
-            .flat_map(move |line| {
-                let line_height = line.line_height(buffer_height);
-                let ink_height = line.max_ascent + line.max_descent;
-
-                // The renderer centers the line's ink within the line
-                // height and places the baseline `max_ascent` below the
-                // top of the ink:
-                let baseline = y + (line_height - ink_height) / 2.0 + line.max_ascent;
-
-                let glyphs = line.glyphs.iter().map(move |glyph| (baseline, glyph));
-
-                y += line_height;
-
-                glyphs
-            })
+        let glyphs = lines(&internal.buffer)
+            .flat_map(|(baseline, line)| line.glyphs.iter().map(move |glyph| (baseline, glyph)))
             .skip_while(|(_, glyph)| glyph.metadata != index)
             .take_while(|(_, glyph)| glyph.metadata == index);
 
@@ -460,6 +455,62 @@ impl core::text::Paragraph for Paragraph {
 
         bounds.extend(current);
         bounds
+    }
+
+    fn span_decorations(&self, index: usize) -> Vec<Decoration> {
+        let internal = self.internal();
+
+        let scale = 1.0 / internal.hint_factor;
+        let mut decorations = Vec::new();
+
+        for (baseline, line) in lines(&internal.buffer) {
+            // Metrics of the first font of the span on the line
+            let mut metrics = None;
+            let mut extent: Option<(f32, f32)> = None;
+
+            for decoration in &line.decorations {
+                for glyph in &line.glyphs[decoration.glyph_range.clone()] {
+                    if glyph.metadata != index {
+                        continue;
+                    }
+
+                    let _ = metrics.get_or_insert(decoration);
+
+                    extent = Some(
+                        extent.map_or((glyph.x, glyph.x + glyph.w), |(left, right)| {
+                            (left.min(glyph.x), right.max(glyph.x + glyph.w))
+                        }),
+                    );
+                }
+            }
+
+            let (Some(decoration), Some((left, right))) = (metrics, extent) else {
+                // Spans are laid out in order, so a later span ends this one
+                if line.glyphs.iter().any(|glyph| glyph.metadata > index) {
+                    break;
+                }
+
+                continue;
+            };
+
+            // Offsets are the top of each stroke, upward from the baseline
+            let stroke = |metrics: cosmic_text::DecorationMetrics| {
+                Rectangle::new(
+                    Point::new(left, baseline - metrics.offset * decoration.font_size),
+                    Size::new(
+                        right - left,
+                        (metrics.thickness * decoration.font_size).max(1.0),
+                    ),
+                ) * scale
+            };
+
+            decorations.push(Decoration {
+                underline: stroke(decoration.data.underline_metrics),
+                strikethrough: stroke(decoration.data.strikethrough_metrics),
+            });
+        }
+
+        decorations
     }
 
     fn select(&mut self, start: Point, end: Point, target: Target) {
@@ -641,6 +692,30 @@ impl Default for Internal {
     }
 }
 
+/// Returns the laid out lines of the buffer, each with its baseline.
+fn lines(buffer: &cosmic_text::Buffer) -> impl Iterator<Item = (f32, &cosmic_text::LayoutLine)> {
+    let buffer_height = buffer.metrics().line_height;
+    let mut y = 0.0;
+
+    buffer
+        .lines
+        .iter()
+        .filter_map(|paragraph| paragraph.layout_opt())
+        .flatten()
+        .map(move |line| {
+            let line_height = line.line_height(buffer_height);
+            let ink_height = line.max_ascent + line.max_descent;
+
+            // The renderer centers the line's ink within the line height
+            // and places the baseline `max_ascent` below the top of the ink
+            let baseline = y + (line_height - ink_height) / 2.0 + line.max_ascent;
+
+            y += line_height;
+
+            (baseline, line)
+        })
+}
+
 /// A weak reference to a [`Paragraph`].
 #[derive(Debug, Clone)]
 pub struct Weak {
@@ -778,5 +853,54 @@ mod tests {
         // same ink height:
         assert!(bounds[0].y + bounds[0].height <= bounds[1].y + 1e-2);
         assert!((bounds[0].height - bounds[1].height).abs() < 1e-2);
+    }
+
+    /// Decorations follow the font's metrics: the underline sits below the
+    /// baseline, the strikethrough above it, both across the span's glyphs.
+    #[test]
+    fn span_decorations_follow_font_metrics() {
+        let paragraph = rich_paragraph(&[
+            Span::new("Hello"),
+            Span::new(" world\nagain").underline(true),
+            Span::new("!"),
+        ]);
+
+        let bounds = paragraph.span_bounds(1);
+        let decorations = paragraph.span_decorations(1);
+
+        assert_eq!(decorations.len(), 2);
+
+        let buffer = paragraph.buffer();
+        let (baseline, line) = lines(buffer).next().unwrap();
+        let line_height = line.line_height(buffer.metrics().line_height);
+
+        let Decoration {
+            underline,
+            strikethrough,
+        } = decorations[0];
+
+        assert!(underline.y > baseline);
+        assert!(underline.y < bounds[0].y + bounds[0].height);
+        assert!(strikethrough.y < baseline);
+        assert!(strikethrough.y > bounds[0].y);
+
+        for stroke in [underline, strikethrough] {
+            assert!(stroke.height >= 1.0);
+            assert!((stroke.x - bounds[0].x).abs() < 1e-2);
+            assert!((stroke.width - bounds[0].width).abs() < 1e-2);
+        }
+
+        // The second line is one line height further down
+        assert!((decorations[1].underline.y - underline.y - line_height).abs() < 1e-2);
+        assert!(paragraph.span_decorations(0).is_empty());
+        assert!(paragraph.span_decorations(2).is_empty());
+    }
+
+    /// A blank line inside a span doesn't end its decorations.
+    #[test]
+    fn span_decorations_cross_blank_lines() {
+        let paragraph = rich_paragraph(&[Span::new("a\n\nb").underline(true), Span::new("c")]);
+
+        assert_eq!(paragraph.span_decorations(0).len(), 2);
     }
 }

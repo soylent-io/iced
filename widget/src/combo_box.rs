@@ -394,8 +394,8 @@ struct Internal<T, R: text::Renderer> {
     editor: Editor<R>,
     menu: menu::State,
     hovered_option: Option<usize>,
-    /// The hovered option, while it is the default one nobody chose.
-    default_hover: Option<usize>,
+    /// Whether the hovered option is the default first one nobody chose.
+    default_hover: bool,
     option_matchers: Vec<String>,
     filtered_options: Vec<T>,
     version: u64,
@@ -408,14 +408,25 @@ impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
         index.min(self.filtered_options.len().saturating_sub(1))
     }
 
+    /// Hovers the first filtered option, as nobody chose one.
+    fn hover_default(&mut self) {
+        self.hovered_option = Some(0);
+        self.default_hover = true;
+    }
+
+    /// Hovers the option at `index`, as chosen.
+    fn choose(&mut self, index: usize) {
+        self.hovered_option = Some(index);
+        self.default_hover = false;
+    }
+
     /// Hovers the first filtered option.
     fn hover_first<Message>(
         &mut self,
         on_option_hovered: Option<&dyn Fn(T) -> Message>,
         shell: &mut Shell<'_, Message>,
     ) {
-        self.hovered_option = Some(0);
-        self.default_hover = Some(0);
+        self.hover_default();
 
         if let Some(on_option_hovered) = on_option_hovered
             && let Some(option) = self.filtered_options.first()
@@ -502,7 +513,7 @@ where
             filtered_options: Vec::new(),
             option_matchers: Vec::new(),
             hovered_option: Some(0),
-            default_hover: Some(0),
+            default_hover: true,
             version: 0,
         })
     }
@@ -526,28 +537,30 @@ where
             state.version = self.state.version;
 
             if state.editor.input.is_focused() {
-                // Only a chosen option is kept; a default one is the first
-                let chosen = (state.hovered_option != state.default_hover)
-                    .then(|| {
-                        state
-                            .filtered_options
-                            .get(state.hovered_option())
-                            .map(T::to_string)
-                    })
-                    .flatten();
+                // The mouse moves the hover through the menu, unseen here
+                let is_chosen = !(state.default_hover && state.hovered_option == Some(0));
+
+                let chosen = if is_chosen {
+                    state
+                        .filtered_options
+                        .get(state.hovered_option())
+                        .map(T::to_string)
+                } else {
+                    None
+                };
 
                 state.filter(&self.state.options, &state.editor.input.value());
 
-                // Keep the chosen option where it moved, or hover the first
-                let index = chosen.and_then(|chosen| {
+                // Keep a chosen option where it moved, or hover the first
+                match chosen.and_then(|chosen| {
                     state
                         .filtered_options
                         .iter()
                         .position(|option| option.to_string() == chosen)
-                });
-
-                state.hovered_option = Some(index.unwrap_or(0));
-                state.default_hover = if index.is_some() { None } else { Some(0) };
+                }) {
+                    Some(index) => state.choose(index),
+                    None => state.hover_default(),
+                }
             }
         }
     }
@@ -613,8 +626,7 @@ where
                 (key::Named::ArrowUp, _) | (key::Named::Tab, true) => {
                     let index = internal.hovered_option();
 
-                    internal.default_hover = None;
-                    internal.hovered_option = Some(if index == 0 {
+                    internal.choose(if index == 0 {
                         internal.filtered_options.len().saturating_sub(1)
                     } else {
                         index.saturating_sub(1)
@@ -634,8 +646,7 @@ where
                 (key::Named::ArrowDown, _) | (key::Named::Tab, false) => {
                     let index = internal.hovered_option();
 
-                    internal.default_hover = None;
-                    internal.hovered_option = Some(
+                    internal.choose(
                         if index >= internal.filtered_options.len().saturating_sub(1) {
                             0
                         } else {

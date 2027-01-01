@@ -166,3 +166,18 @@ fn menu_pick_closes() {
 
     assert_eq!(messages, ["opened", "apricot", "closed"]);
 }
+
+#[test]
+fn new_selection_keeps_typed_text() {
+    let state = fruits();
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> =
+        Simulator::new(combo_on(&state, "banana"));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let _ = simulator.typewrite("ap");
+
+    let mut simulator = simulator.rebuild(combo_on(&state, "apricot"));
+    redraw(&mut simulator);
+
+    assert!(simulator.find("ap").is_ok());
+}

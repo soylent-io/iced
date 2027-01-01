@@ -481,7 +481,11 @@ where
         let selection_changed = state.editor.selection.as_deref() != Some(&self.selection);
 
         if selection_changed {
-            state.editor.input.overwrite(&self.selection);
+            // Typed text stays; a blur shows the selection
+            if !state.editor.input.is_focused() {
+                state.editor.input.overwrite(&self.selection);
+            }
+
             state.editor.selection = Some(self.selection.clone());
         }
 

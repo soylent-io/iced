@@ -3734,7 +3734,8 @@ impl State {
         }
 
         // A finger that lands while another scrolls is neither the content's
-        // nor an enclosing scrollable's, until it lifts
+        // nor an enclosing scrollable's, until it lifts; once that one lifts,
+        // the first to move takes the scroll over
         if let Event::Touch(touch) = event {
             let other = |id| {
                 self.other_fingers
@@ -3756,20 +3757,37 @@ impl State {
                             self.other_fingers.push((id, position));
                             true
                         }
-                        _ => false,
+                        (Interaction::TouchScrolling { .. }, _) => false,
+                        // A new touch: any left are resting, or lifted unseen
+                        _ => {
+                            self.other_fingers.clear();
+                            false
+                        }
                     }
                 }
-                touch::Event::FingerMoved { id, .. } => {
-                    let index = other(id);
+                touch::Event::FingerMoved { id, .. } => match other(id) {
+                    Some(index) if matches!(self.interaction, Interaction::None) => {
+                        let (id, position) = self.other_fingers.remove(index);
 
-                    if let Some(index) = index
-                        && let Some(position) = cursor.observe().position()
-                    {
-                        self.other_fingers[index].1 = position;
+                        self.trail.start(position, now());
+                        self.interaction = Interaction::TouchScrolling {
+                            id,
+                            position,
+                            origin: None,
+                            stopped: None,
+                        };
+
+                        false
                     }
+                    Some(index) => {
+                        if let Some(position) = cursor.observe().position() {
+                            self.other_fingers[index].1 = position;
+                        }
 
-                    index.is_some()
-                }
+                        true
+                    }
+                    None => false,
+                },
                 touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
                     other(id)
                         .map(|index| self.other_fingers.remove(index))
@@ -3871,24 +3889,12 @@ impl State {
                 return update;
             }
 
-            if let Interaction::TouchScrolling { stopped, .. } = self.interaction {
-                // Another finger takes the scroll over
-                if let Some((id, position)) = self.other_fingers.pop() {
-                    self.trail.start(position, now());
-                    self.interaction = Interaction::TouchScrolling {
-                        id,
-                        position,
-                        origin: None,
-                        stopped,
-                    };
-
-                    return update;
-                }
-
-                if let Event::Touch(touch::Event::FingerLifted { .. }) = event {
-                    self.start_fling(stopped, direction, bounds, content, now());
-                    update.request_redraw = self.fling.is_some();
-                }
+            if let Interaction::TouchScrolling { stopped, .. } = self.interaction
+                && self.other_fingers.is_empty()
+                && let Event::Touch(touch::Event::FingerLifted { .. }) = event
+            {
+                self.start_fling(stopped, direction, bounds, content, now());
+                update.request_redraw = self.fling.is_some();
             }
 
             self.interaction = Interaction::None;

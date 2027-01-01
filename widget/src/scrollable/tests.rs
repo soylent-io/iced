@@ -2327,3 +2327,18 @@ fn other_finger_does_not_scroll_an_outer_list() {
     assert_eq!(ui.offset(), 0.0);
     assert_eq!(ui.offset_of("inner").y, 120.0);
 }
+
+#[test]
+fn a_finger_that_lifted_unseen_does_not_take_the_scroll_over() {
+    let mut ui = Ui::new(buttons());
+    let position = ui.drag(START, FLICK, 4);
+
+    // Its lift is never seen
+    ui.finger(2, press, Point::new(10.0, 10.0));
+    ui.lift(position);
+    let _ = ui.settle(FRAME);
+
+    ui.finger(3, press, Point::new(10.0, 10.0));
+    ui.finger(3, lifted, Point::new(10.0, 10.0));
+    assert_eq!(ui.presses(), 1);
+}

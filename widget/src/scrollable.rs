@@ -1341,14 +1341,20 @@ impl Glide {
 
     /// Where the lanes are at `now`, in pixels from their bases.
     fn position_at(&self, now: Instant) -> Vector {
-        let progress = self.progress(now);
+        let s = State::bezier_solve(self.progress(now));
 
         let position = |lane: &Lane| {
-            lane.start
-                + (lane.end - lane.start) * State::smooth_scroll_progress(progress, lane.slope)
+            lane.start + (lane.end - lane.start) * State::smooth_scroll_y(s, lane.slope)
         };
 
         Vector::new(position(&self.x), position(&self.y))
+    }
+
+    /// Records where the lanes are drawn at `now`.
+    fn draw_at(&mut self, now: Instant) {
+        let position = self.position_at(now);
+        self.x.drawn = position.x;
+        self.y.drawn = position.y;
     }
 
     /// The velocity of the lanes at `now`, in pixels per second.
@@ -1359,8 +1365,10 @@ impl Glide {
             return Vector::ZERO;
         }
 
+        let s = State::bezier_solve(progress);
+
         let velocity = |lane: &Lane| {
-            (lane.end - lane.start) * State::smooth_scroll_curve_slope(progress, lane.slope)
+            (lane.end - lane.start) * State::smooth_scroll_curve_slope(s, lane.slope)
                 / self.duration
         };
 
@@ -1746,14 +1754,6 @@ impl Axis {
         match self {
             Axis::X => vector.x,
             Axis::Y => vector.y,
-        }
-    }
-
-    /// The component of the given `vector` along this axis, mutably.
-    fn get_mut(self, vector: &mut Vector) -> &mut f32 {
-        match self {
-            Axis::X => &mut vector.x,
-            Axis::Y => &mut vector.y,
         }
     }
 
@@ -2302,9 +2302,11 @@ impl State {
             if delta != 0.0 && viewport < length {
                 let offset = self.offset_mut(axis);
 
-                *offset = Offset::Absolute(
-                    (offset.absolute(viewport, length) + delta).clamp(0.0, length - viewport),
-                );
+                *offset = Offset::Absolute(Self::clamp_offset(
+                    offset.absolute(viewport, length) + delta,
+                    viewport,
+                    length,
+                ));
             }
         }
     }
@@ -2439,8 +2441,6 @@ impl State {
 
         // Each lane starts from where it is, within the edges, and at its
         // velocity
-        let mut distance = Vector::ZERO;
-
         for axis in [Axis::X, Axis::Y] {
             let (viewport, length) = (axis.length(bounds), axis.length(content));
             let lane = glide.lane_mut(axis);
@@ -2455,9 +2455,9 @@ impl State {
                 within - origin
             };
             lane.end = lane.destination(viewport, length) - origin;
-
-            *axis.get_mut(&mut distance) = lane.end - lane.start;
         }
+
+        let distance = Vector::new(glide.x.end - glide.x.start, glide.y.end - glide.y.start);
 
         // The signed dimension with the largest magnitude, like Chromium's
         let major = if distance.x.abs() > distance.y.abs() {
@@ -2533,9 +2533,7 @@ impl State {
             return false;
         }
 
-        let position = glide.position_at(now);
-        glide.x.drawn = position.x;
-        glide.y.drawn = position.y;
+        glide.draw_at(now);
         self.glide = Some(glide);
 
         // A glide held at an edge, e.g. after the content shrank, has nothing
@@ -2549,7 +2547,8 @@ impl State {
         // the edge instead of waiting there
         let is_past_edge = [Axis::X, Axis::Y].into_iter().any(|axis| {
             let (viewport, length) = (axis.length(bounds), axis.length(content));
-            let absolute = glide.lane(axis).origin(viewport, length) + axis.get(position);
+            let lane = glide.lane(axis);
+            let absolute = lane.origin(viewport, length) + lane.drawn;
 
             Self::clamp_offset(absolute, viewport, length) != absolute
         });
@@ -2557,14 +2556,11 @@ impl State {
         if is_past_edge {
             self.retarget(bounds, content, now);
 
-            let Some(mut glide) = self.glide else {
+            let Some(glide) = &mut self.glide else {
                 return false;
             };
 
-            let position = glide.position_at(now);
-            glide.x.drawn = position.x;
-            glide.y.drawn = position.y;
-            self.glide = Some(glide);
+            glide.draw_at(now);
         }
 
         self.draw(bounds, content);
@@ -2652,13 +2648,7 @@ impl State {
 
     /// Stops the fling, if any, so that no flick carries it on.
     fn stop_fling(&mut self) {
-        self.fling = None;
-
-        if let Interaction::TouchPending { stopped, .. }
-        | Interaction::TouchScrolling { stopped, .. } = &mut self.interaction
-        {
-            *stopped = None;
-        }
+        self.stop_fling_on(true, true);
     }
 
     /// Stops the fling on the given axes, and the one a touch stopped, so
@@ -2852,21 +2842,13 @@ impl State {
             / SMOOTH_SCROLL_DURATION_DIVISOR
     }
 
-    /// The progress of the smooth scrolling easing curve at the given time
-    /// progress (in `[0, 1]`), with the given initial slope.
+    /// The progress of the smooth scrolling easing curve at the bezier
+    /// parameter `s` (see [`Self::bezier_solve`]), with the given initial
+    /// slope.
     ///
     /// The curve is an ease-in-out cubic bezier whose initial control point is
     /// scaled by `slope` (a slope of `0.0` is the plain ease-in-out curve).
-    fn smooth_scroll_progress(time: f32, slope: f32) -> f32 {
-        if time <= 0.0 {
-            return 0.0;
-        }
-
-        if time >= 1.0 {
-            return 1.0;
-        }
-
-        let s = Self::bezier_solve(time);
+    fn smooth_scroll_y(s: f32, slope: f32) -> f32 {
         let y1 = SMOOTH_SCROLL_BEZIER_X1 * slope;
         let os = 1.0 - s;
 
@@ -2874,17 +2856,9 @@ impl State {
         3.0 * y1 * s * os * os + 3.0 * s * s * os + s * s * s
     }
 
-    /// The slope of the smooth scrolling easing curve (dy/dx) at the given
-    /// time progress (in `[0, 1]`), with the given initial slope.
-    fn smooth_scroll_curve_slope(time: f32, slope: f32) -> f32 {
-        let s = if time <= 0.0 {
-            0.0
-        } else if time >= 1.0 {
-            1.0
-        } else {
-            Self::bezier_solve(time)
-        };
-
+    /// The slope of the smooth scrolling easing curve (dy/dx) at the bezier
+    /// parameter `s`, with the given initial slope.
+    fn smooth_scroll_curve_slope(s: f32, slope: f32) -> f32 {
         let x1 = SMOOTH_SCROLL_BEZIER_X1;
         let x2 = SMOOTH_SCROLL_BEZIER_X2;
         let y1 = x1 * slope;
@@ -2933,6 +2907,14 @@ impl State {
     /// The x-axis is strictly increasing for the control points used here, so
     /// bisection converges unconditionally.
     fn bezier_solve(time: f32) -> f32 {
+        if time <= 0.0 {
+            return 0.0;
+        }
+
+        if time >= 1.0 {
+            return 1.0;
+        }
+
         let x1 = SMOOTH_SCROLL_BEZIER_X1;
         let x2 = SMOOTH_SCROLL_BEZIER_X2;
 

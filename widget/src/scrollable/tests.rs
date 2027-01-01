@@ -176,10 +176,40 @@ impl Ui {
 
     /// Turns the wheel by the given lines with the cursor over the list.
     fn wheel(&mut self, lines: f32) {
+        self.wheel_both(0.0, lines);
+    }
+    /// Turns the wheel by the given lines on both axes.
+    fn wheel_both(&mut self, x: f32, y: f32) {
         self.cursor = mouse::Cursor::Available(START);
         self.send(Event::Mouse(mouse::Event::WheelScrolled {
-            delta: ScrollDelta::Lines { x: 0.0, y: lines },
+            delta: ScrollDelta::Lines { x, y },
         }));
+    }
+
+    /// The translation of the list, from the last frame.
+    fn translation(&mut self) -> Vector {
+        struct Read(Vector);
+
+        impl Operation for Read {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&widget::Id>,
+                _bounds: Rectangle,
+                _content: Size,
+                translation: Vector,
+                _state: &mut dyn operation::Scrollable,
+            ) {
+                self.0 = translation;
+            }
+        }
+
+        let mut read = Read(Vector::ZERO);
+        self.raw.operate(&(), &mut read);
+        read.0
     }
 
     fn scrolls(&self, id: &str) -> Vec<Scroll> {
@@ -1744,34 +1774,6 @@ fn a_jump_in_place_keeps_a_fling() {
     assert!(!is_still(&mut ui));
 }
 
-impl Ui {
-    /// The translation of the list, from the last frame.
-    fn translation(&mut self) -> Vector {
-        struct Read(Vector);
-
-        impl Operation for Read {
-            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-                operate(self);
-            }
-
-            fn scrollable(
-                &mut self,
-                _id: Option<&widget::Id>,
-                _bounds: Rectangle,
-                _content: Size,
-                translation: Vector,
-                _state: &mut dyn operation::Scrollable,
-            ) {
-                self.0 = translation;
-            }
-        }
-
-        let mut read = Read(Vector::ZERO);
-        self.raw.operate(&(), &mut read);
-        read.0
-    }
-}
-
 #[test]
 fn an_app_echoing_a_drag_keeps_the_carry() {
     // The app scrolls to every offset it is told about, moving nothing
@@ -1869,16 +1871,6 @@ fn a_run_undone_in_place_is_reported_as_ended() {
     let last = scrolls.last().expect("notified");
     assert_eq!(last.target, None, "{scrolls:?}");
     assert_eq!(last.viewport.absolute_offset().y, 5000.0);
-}
-
-impl Ui {
-    /// Turns the wheel by the given lines on both axes.
-    fn wheel_both(&mut self, x: f32, y: f32) {
-        self.cursor = mouse::Cursor::Available(START);
-        self.send(Event::Mouse(mouse::Event::WheelScrolled {
-            delta: ScrollDelta::Lines { x, y },
-        }));
-    }
 }
 
 #[test]

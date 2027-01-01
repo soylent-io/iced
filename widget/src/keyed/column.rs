@@ -206,18 +206,32 @@ where
 
         let state = state.downcast_mut::<State<Key>>();
 
-        tree::diff_children_custom_with_search(
-            children,
-            &mut self.children,
-            Tree::diff,
-            |index| {
-                self.keys.get(index).or_else(|| self.keys.last()).copied()
-                    != Some(state.keys[index])
-            },
-            |child| Tree::new(child),
-        );
+        if state.keys == self.keys {
+            tree::diff_children(children, &mut self.children);
+        } else {
+            let mut old: Vec<Option<Tree>> =
+                std::mem::take(children).into_iter().map(Some).collect();
 
-        if state.keys != self.keys {
+            // Search from just past the last match, so inserts and removals stay linear
+            let mut next = 0;
+
+            for (key, child) in self.keys.iter().zip(&mut self.children) {
+                let found = (next..old.len())
+                    .chain(0..next.min(old.len()))
+                    .find(|&i| old[i].is_some() && state.keys.get(i) == Some(key));
+
+                let mut tree = match found {
+                    Some(i) => {
+                        next = i + 1;
+                        old[i].take().expect("unmatched tree")
+                    }
+                    None => Tree::new(&*child),
+                };
+
+                tree.diff(child);
+                children.push(tree);
+            }
+
             state.keys.clone_from(&self.keys);
         }
 
@@ -351,6 +365,83 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Stateful(u32);
+
+    impl Meta for Stateful {}
+
+    impl Widget<(), (), ()> for Stateful {
+        fn size(&self) -> Size<Length> {
+            Size::new(Length::Shrink, Length::Shrink)
+        }
+
+        fn tag(&self) -> tree::Tag {
+            tree::Tag::of::<u32>()
+        }
+
+        fn state(&self) -> tree::State {
+            tree::State::new(self.0)
+        }
+
+        fn layout(&mut self, _tree: &mut Tree, _renderer: &(), _limits: &layout::Limits) {}
+
+        fn draw(
+            &self,
+            _tree: &Tree,
+            _renderer: &mut (),
+            _theme: &(),
+            _style: &renderer::Style,
+            _layout: Layout,
+            _cursor: mouse::Cursor,
+            _viewport: &Rectangle,
+        ) {
+        }
+    }
+
+    fn column(keys: &[u32]) -> Column<u32, Stateful> {
+        Column::from_vecs(
+            keys.to_vec(),
+            keys.iter().map(|&k| Stateful(k + 100)).collect(),
+        )
+    }
+
+    fn states(tree: &Tree) -> Vec<u32> {
+        tree.children
+            .iter()
+            .map(|child| *child.state.downcast_ref::<u32>())
+            .collect()
+    }
+
+    #[test]
+    fn diff_keeps_state_by_key() {
+        let mut first = column(&[1, 2, 3, 4]);
+        let mut tree = Tree::new(&first);
+        tree.diff(&mut first);
+
+        // Mark each state with its key
+        for (child, key) in tree.children.iter_mut().zip(1..) {
+            *child.state.downcast_mut::<u32>() = key;
+        }
+
+        // New states show up as `key + 100`
+        for (keys, expected) in [
+            (&[0, 1, 2, 3, 4][..], &[100, 1, 2, 3, 4][..]),
+            (&[0, 1, 3, 4], &[0, 1, 3, 4]),
+            (&[4, 3, 1, 5], &[4, 3, 1, 105]),
+            (&[3, 3], &[3, 103]),
+            (&[], &[]),
+            (&[7], &[107]),
+        ] {
+            let mut next = column(keys);
+            tree.diff(&mut next);
+
+            assert_eq!(states(&tree), expected, "keys {keys:?}");
+
+            for (child, &key) in tree.children.iter_mut().zip(keys) {
+                *child.state.downcast_mut::<u32>() = key;
+            }
+        }
+    }
 
     #[test]
     #[should_panic(expected = "keyed column must have one key per child")]

@@ -580,74 +580,73 @@ where
 
         self.open(internal, shell);
 
-        if internal.editor.input.is_focused() {
-            if let Event::Keyboard(keyboard::Event::KeyPressed {
+        if internal.editor.input.is_focused()
+            && let Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(named_key),
                 modifiers,
                 ..
             }) = event
-            {
-                match (named_key, modifiers.shift()) {
-                    (key::Named::Enter, _) => {
-                        if let Some(option) = internal
-                            .filtered_options
-                            .get(internal.hovered_option())
-                            .cloned()
-                        {
-                            internal.editor.input.unfocus();
+        {
+            match (named_key, modifiers.shift()) {
+                (key::Named::Enter, _) => {
+                    if let Some(option) = internal
+                        .filtered_options
+                        .get(internal.hovered_option())
+                        .cloned()
+                    {
+                        internal.editor.input.unfocus();
 
-                            shell.publish((self.on_selected)(option));
-                        }
-
-                        shell.capture_event();
-                        shell.request_redraw();
+                        shell.publish((self.on_selected)(option));
                     }
-                    (key::Named::ArrowUp, _) | (key::Named::Tab, true) => {
-                        let index = internal.hovered_option();
 
-                        internal.hovered_option = Some(if index == 0 {
-                            internal.filtered_options.len().saturating_sub(1)
-                        } else {
-                            index.saturating_sub(1)
-                        });
-
-                        if let Some(on_option_hovered) = &mut self.on_option_hovered
-                            && let Some(option) = internal
-                                .hovered_option
-                                .and_then(|index| internal.filtered_options.get(index))
-                        {
-                            shell.publish((on_option_hovered)(option.clone()));
-                        }
-
-                        shell.capture_event();
-                        shell.request_redraw();
-                    }
-                    (key::Named::ArrowDown, _) | (key::Named::Tab, false) => {
-                        let index = internal.hovered_option();
-
-                        internal.hovered_option = Some(
-                            if index >= internal.filtered_options.len().saturating_sub(1) {
-                                0
-                            } else {
-                                index
-                                    .saturating_add(1)
-                                    .min(internal.filtered_options.len().saturating_sub(1))
-                            },
-                        );
-
-                        if let Some(on_option_hovered) = &mut self.on_option_hovered
-                            && let Some(option) = internal
-                                .hovered_option
-                                .and_then(|index| internal.filtered_options.get(index))
-                        {
-                            shell.publish((on_option_hovered)(option.clone()));
-                        }
-
-                        shell.capture_event();
-                        shell.request_redraw();
-                    }
-                    _ => {}
+                    shell.capture_event();
+                    shell.request_redraw();
                 }
+                (key::Named::ArrowUp, _) | (key::Named::Tab, true) => {
+                    let index = internal.hovered_option();
+
+                    internal.hovered_option = Some(if index == 0 {
+                        internal.filtered_options.len().saturating_sub(1)
+                    } else {
+                        index.saturating_sub(1)
+                    });
+
+                    if let Some(on_option_hovered) = &mut self.on_option_hovered
+                        && let Some(option) = internal
+                            .hovered_option
+                            .and_then(|index| internal.filtered_options.get(index))
+                    {
+                        shell.publish((on_option_hovered)(option.clone()));
+                    }
+
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+                (key::Named::ArrowDown, _) | (key::Named::Tab, false) => {
+                    let index = internal.hovered_option();
+
+                    internal.hovered_option = Some(
+                        if index >= internal.filtered_options.len().saturating_sub(1) {
+                            0
+                        } else {
+                            index
+                                .saturating_add(1)
+                                .min(internal.filtered_options.len().saturating_sub(1))
+                        },
+                    );
+
+                    if let Some(on_option_hovered) = &mut self.on_option_hovered
+                        && let Some(option) = internal
+                            .hovered_option
+                            .and_then(|index| internal.filtered_options.get(index))
+                    {
+                        shell.publish((on_option_hovered)(option.clone()));
+                    }
+
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+                _ => {}
             }
         }
 

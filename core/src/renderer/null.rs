@@ -206,6 +206,10 @@ impl text::Editor for () {
         Size::ZERO
     }
 
+    fn revision(&self) -> u64 {
+        0
+    }
+
     fn update(
         &mut self,
         _new_bounds: Size,

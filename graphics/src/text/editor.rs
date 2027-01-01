@@ -19,6 +19,7 @@ struct Internal {
     editor: cosmic_text::Editor<'static>,
     selection: RwLock<Option<Selection>>,
     history: History,
+    revision: u64,
     font: Font,
     bounds: Size,
     alignment: Alignment,
@@ -458,6 +459,7 @@ impl editor::Editor for Editor {
                                 change.reverse();
 
                                 let _ = editor.apply_change(&change);
+                                internal.revision += 1;
                             }
                         }
                         Edit::Redo => {
@@ -549,7 +551,8 @@ impl editor::Editor for Editor {
             if let Some(change) = editor.finish_change()
                 && !change.items.is_empty()
             {
-                internal.history.push(change);
+                internal.revision += 1;
+                internal.history.push(change, internal.revision);
             }
         });
     }
@@ -587,6 +590,10 @@ impl editor::Editor for Editor {
         let (bounds, _has_rtl) = text::measure(buffer_from_editor(&internal.editor));
 
         bounds * (1.0 / internal.hint_factor)
+    }
+
+    fn revision(&self) -> u64 {
+        self.internal().revision
     }
 
     fn hint_factor(&self) -> Option<f32> {
@@ -715,6 +722,12 @@ impl editor::Editor for Editor {
             let mut font_system = text::font_system().write().expect("Write font system");
 
             let cursor = internal.editor.cursor();
+
+            // The old selection and history point into the replaced text
+            internal.editor.set_selection(cosmic_text::Selection::None);
+            internal.history = History::new();
+            internal.revision += 1;
+
             let buffer = buffer_mut_from_editor(&mut internal.editor);
 
             buffer.set_text(
@@ -724,25 +737,44 @@ impl editor::Editor for Editor {
                 text::to_align(internal.alignment),
             );
 
-            let line = cursor.line.min(buffer.lines.len().saturating_sub(1));
+            restore_cursor(&mut internal.editor, cursor, &mut font_system.raw);
+        });
+    }
 
-            let new_cursor = cosmic_text::Cursor {
-                line,
-                index: buffer
-                    .lines
-                    .get(line)
-                    .map(|line| line.text().floor_char_boundary(cursor.index))
-                    .unwrap_or_default(),
-                affinity: if !buffer.lines.is_empty() {
-                    cursor.affinity
-                } else {
-                    cosmic_text::Affinity::Before
-                },
-            };
+    fn amend(&mut self, since: u64, new_text: &str) {
+        let old_text = editor::Editor::text(self);
 
-            internal.editor.set_cursor(new_cursor);
+        // Replace only what differs, so the history keeps small changes
+        let (prefix, suffix) = common_ends(&old_text, new_text);
 
-            shape_until_cursor(&mut internal.editor, &mut font_system.raw);
+        if prefix == old_text.len() && prefix == new_text.len() {
+            return;
+        }
+
+        self.with_internal_mut(|internal| {
+            let mut font_system = text::font_system().write().expect("Write font system");
+
+            let editor = &mut internal.editor;
+            let cursor = editor.cursor();
+
+            editor.set_selection(cosmic_text::Selection::None);
+
+            let buffer = buffer_from_editor(editor);
+            let start = cursor_at(buffer, prefix);
+            let end = cursor_at(buffer, old_text.len() - suffix);
+
+            editor.start_change();
+            editor.delete_range(start, end);
+            let _ = editor.insert_at(start, &new_text[prefix..new_text.len() - suffix], None);
+
+            if let Some(change) = editor.finish_change()
+                && !change.items.is_empty()
+            {
+                internal.revision += 1;
+                internal.history.amend(change, since, internal.revision);
+            }
+
+            restore_cursor(editor, cursor, &mut font_system.raw);
         });
     }
 
@@ -869,6 +901,7 @@ impl Default for Internal {
             )),
             selection: RwLock::new(None),
             history: History::new(),
+            revision: 0,
             font: Font::default(),
             bounds: Size::ZERO,
             alignment: Alignment::Default,
@@ -969,6 +1002,98 @@ where
     }
 }
 
+/// Returns the lengths of the longest common prefix and suffix of the texts,
+/// without overlap, at char boundaries and never inside a line ending.
+fn common_ends(old: &str, new: &str) -> (usize, usize) {
+    // Not inside a CRLF or LFCR line ending
+    let is_cut = |text: &str, i: usize| {
+        let bytes = text.as_bytes();
+
+        text.is_char_boundary(i)
+            && !matches!(
+                (bytes.get(i.wrapping_sub(1)), bytes.get(i)),
+                (Some(b'\r'), Some(b'\n')) | (Some(b'\n'), Some(b'\r'))
+            )
+    };
+
+    let mut prefix = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    while !(is_cut(old, prefix) && is_cut(new, prefix)) {
+        prefix -= 1;
+    }
+
+    let max_suffix = old.len().min(new.len()) - prefix;
+
+    let mut suffix = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take(max_suffix)
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    while !(is_cut(old, old.len() - suffix) && is_cut(new, new.len() - suffix)) {
+        suffix -= 1;
+    }
+
+    (prefix, suffix)
+}
+
+/// Returns the cursor at the given byte offset of the text of the buffer,
+/// with its lines joined by their endings.
+fn cursor_at(buffer: &cosmic_text::Buffer, mut offset: usize) -> cosmic_text::Cursor {
+    for (i, line) in buffer.lines.iter().enumerate() {
+        let len = line.text().len();
+
+        if offset <= len {
+            return cosmic_text::Cursor::new(i, offset);
+        }
+
+        // An offset inside a line ending counts as its end
+        offset = offset.saturating_sub(len + line.ending().as_str().len().max(1));
+    }
+
+    let last = buffer.lines.len().saturating_sub(1);
+
+    cosmic_text::Cursor::new(
+        last,
+        buffer.lines.get(last).map_or(0, |line| line.text().len()),
+    )
+}
+
+/// Places the cursor as close as possible to where it was before the text
+/// was replaced.
+fn restore_cursor(
+    editor: &mut cosmic_text::Editor<'static>,
+    cursor: cosmic_text::Cursor,
+    font_system: &mut cosmic_text::FontSystem,
+) {
+    let buffer = buffer_from_editor(editor);
+    let line = cursor.line.min(buffer.lines.len().saturating_sub(1));
+
+    let new_cursor = cosmic_text::Cursor {
+        line,
+        index: buffer
+            .lines
+            .get(line)
+            .map(|line| line.text().floor_char_boundary(cursor.index))
+            .unwrap_or_default(),
+        affinity: if !buffer.lines.is_empty() {
+            cursor.affinity
+        } else {
+            cosmic_text::Affinity::Before
+        },
+    };
+
+    editor.set_cursor(new_cursor);
+
+    shape_until_cursor(editor, font_system);
+}
+
 fn shape_until_cursor(
     editor: &mut cosmic_text::Editor<'static>,
     font_system: &mut cosmic_text::FontSystem,
@@ -996,7 +1121,8 @@ fn shape_until_cursor(
 
 #[derive(Default)]
 struct History {
-    changes: Vec<cosmic_text::Change>,
+    /// Each change with the revision it led to
+    changes: Vec<(u64, cosmic_text::Change)>,
     current: usize,
 }
 
@@ -1011,7 +1137,7 @@ impl History {
         }
 
         self.current = self.current.saturating_sub(1);
-        self.changes.get(self.current)
+        self.changes.get(self.current).map(|(_, change)| change)
     }
 
     fn redo(&mut self) -> Option<&cosmic_text::Change> {
@@ -1019,14 +1145,52 @@ impl History {
             return None;
         }
 
-        let change = self.changes.get(self.current);
+        let change = self.changes.get(self.current).map(|(_, change)| change);
         self.current += 1;
         change
     }
 
-    fn push(&mut self, change: cosmic_text::Change) {
+    fn push(&mut self, change: cosmic_text::Change, revision: u64) {
         self.changes.truncate(self.current);
-        self.changes.push(change);
-        self.current += 1;
+        self.changes.push((revision, change));
+        self.current = self.changes.len();
+    }
+
+    /// Folds the changes after revision `since` and the given change into
+    /// one, so they are undone together. Undone changes are dropped.
+    fn amend(&mut self, mut change: cosmic_text::Change, since: u64, revision: u64) {
+        self.changes.truncate(self.current);
+
+        let start = self
+            .changes
+            .iter()
+            .rposition(|(revision, _)| *revision <= since)
+            .map_or(0, |i| i + 1);
+
+        let mut items: Vec<_> = self
+            .changes
+            .drain(start..)
+            .flat_map(|(_, change)| change.items)
+            .collect();
+
+        items.append(&mut change.items);
+        change.items = items;
+
+        self.push(change, revision);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn common_ends_keep_chars_and_crlf_whole() {
+        assert_eq!(common_ends("abc", "abc"), (3, 0));
+        assert_eq!(common_ends("abc", "aBc"), (1, 1));
+        assert_eq!(common_ends("aa", "aaa"), (2, 0));
+        assert_eq!(common_ends("é", "è"), (0, 0));
+        assert_eq!(common_ends("a\r\nb", "a\rb"), (1, 1));
+        assert_eq!(common_ends("a\n\rb", "a\nX"), (1, 0));
     }
 }

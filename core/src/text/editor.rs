@@ -54,6 +54,10 @@ pub trait Editor: Sized + Default {
     /// the [`Editor`].
     fn min_bounds(&self) -> Size;
 
+    /// Returns a counter that changes whenever the text of the [`Editor`]
+    /// changes.
+    fn revision(&self) -> u64;
+
     /// Returns the hint factor of the [`Editor`].
     fn hint_factor(&self) -> Option<f32>;
 
@@ -72,6 +76,20 @@ pub trait Editor: Sized + Default {
 
     /// Overwrites the current contents of the [`Editor`].
     fn overwrite(&mut self, new_text: &str);
+
+    /// Overwrites the current contents of the [`Editor`], folding the
+    /// replacement and the changes after the given [`revision`] into one
+    /// change, so undoing it restores the text of that revision.
+    ///
+    /// Use it when the text of some edits is replaced in response to them,
+    /// like when normalizing input.
+    ///
+    /// [`revision`]: Self::revision
+    fn amend(&mut self, since: u64, new_text: &str) {
+        let _ = since;
+
+        self.overwrite(new_text);
+    }
 
     /// Runs a [`text::Highlighter`] in the [`Editor`].
     fn highlight<P: text::Parser>(

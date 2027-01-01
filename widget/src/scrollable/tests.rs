@@ -2052,3 +2052,33 @@ fn a_notch_across_starts_from_rest() {
     // From rest, if a little quicker in the shorter segment of the run
     assert!(across < alone * 2.0, "{across} vs {alone}");
 }
+
+/// A list scrolled quickly up to its top, a few frames before it gets there.
+fn rushing_to_the_top() -> Ui {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(500.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    ui.wheel(5.0);
+
+    while ui.offset() > 40.0 {
+        assert!(ui.frame(FRAME));
+    }
+
+    ui
+}
+
+#[test]
+fn a_notch_right_after_a_frame_goes_on_from_it() {
+    let mut ui = rushing_to_the_top();
+    let drawn = ui.offset();
+
+    ui.wheel(-1.0);
+    assert!(ui.frame(FRAME));
+
+    assert!(
+        (ui.offset() - drawn).abs() < 40.0,
+        "{} vs {drawn}",
+        ui.offset()
+    );
+}

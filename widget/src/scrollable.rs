@@ -2385,11 +2385,13 @@ impl State {
 
         // The scroll is requested between frames; start the segment one
         // nominal frame early so that the first drawn frame already shows
-        // progress
+        // progress, but not before the last one, which would jump back
+        let early = now - Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
+
         self.retarget(
             bounds,
             content,
-            now - Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY),
+            self.last_frame.map_or(early, |frame| early.max(frame)),
         );
     }
 

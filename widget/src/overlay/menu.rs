@@ -172,6 +172,9 @@ pub struct State {
     /// The hovered option and the option count when the hovered option
     /// was last kept in view.
     shown: Option<(usize, usize)>,
+    /// The scroll translation seen and the offset asked for by the last
+    /// reveal; the scrollable reports the new offset only after a redraw.
+    revealed: Option<(f32, f32)>,
 }
 
 impl State {
@@ -180,6 +183,7 @@ impl State {
         Self {
             tree: Tree::empty(),
             shown: None,
+            revealed: None,
         }
     }
 }
@@ -237,7 +241,11 @@ where
             width,
         } = menu;
 
-        let State { tree, shown } = state;
+        let State {
+            tree,
+            shown,
+            revealed,
+        } = state;
 
         // Keep the hovered option in view when it or the options change;
         // a scroll of the user stays until then
@@ -301,6 +309,7 @@ where
                 &mut Reveal {
                     top,
                     bottom: top + option_height,
+                    revealed,
                 },
             );
         }
@@ -403,12 +412,13 @@ where
 
 /// Scrolls a [`Scrollable`] just enough to show a vertical range of its
 /// content.
-struct Reveal {
+struct Reveal<'a> {
     top: f32,
     bottom: f32,
+    revealed: &'a mut Option<(f32, f32)>,
 }
 
-impl Operation for Reveal {
+impl Operation for Reveal<'_> {
     fn traverse(&mut self, _operate: &mut dyn FnMut(&mut dyn Operation)) {}
 
     fn scrollable(
@@ -419,13 +429,21 @@ impl Operation for Reveal {
         translation: Vector,
         state: &mut dyn operation::Scrollable,
     ) {
-        let y = if self.top < translation.y {
+        // Until a redraw, the translation predates the last reveal
+        let current = match *self.revealed {
+            Some((seen, offset)) if seen == translation.y => offset,
+            _ => translation.y,
+        };
+
+        let y = if self.top < current {
             self.top
-        } else if self.bottom > translation.y + bounds.height {
+        } else if self.bottom > current + bounds.height {
             self.bottom - bounds.height
         } else {
             return;
         };
+
+        *self.revealed = Some((translation.y, y));
 
         state.scroll_to(
             AbsoluteOffset {

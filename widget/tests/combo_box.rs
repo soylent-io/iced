@@ -270,3 +270,28 @@ fn keys_keep_the_hovered_option_in_view() {
 
     press(&mut simulator, Named::Tab, "option 10", "option 0");
 }
+
+#[test]
+fn moves_before_a_redraw_keep_the_hovered_option_in_view() {
+    let state = combo_box::State::new((0..20).map(|i| format!("option {i}")).collect());
+    let mut simulator = opened(combo(&state).menu_height(100));
+
+    // Wraps to the last option, then back to the first, with no redraw
+    let _ = simulator.tap_key(keyboard::key::Named::ArrowUp);
+    let _ = simulator.tap_key(keyboard::key::Named::ArrowDown);
+    redraw(&mut simulator);
+
+    assert!(simulator.find("option 0").is_ok());
+}
+
+#[test]
+fn typing_after_a_focus_operation_keeps_the_key() {
+    let state = fruits();
+
+    let mut simulator: Sim<'_> = Simulator::new(selected(&state, "banana").on_input(|value| value));
+    simulator.operate(&mut focusable::focus(Id::new(ID)));
+    let _ = simulator.typewrite("b");
+
+    assert!(simulator.find("b").is_ok());
+    assert_eq!(simulator.into_messages().collect::<Vec<_>>(), ["b"]);
+}

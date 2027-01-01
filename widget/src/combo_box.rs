@@ -317,6 +317,27 @@ where
         self.menu_class = class.into();
         self
     }
+
+    /// Resets a newly focused [`ComboBox`] and sends `on_open`.
+    fn open<R: text::Renderer>(
+        &mut self,
+        internal: &mut Internal<T, R>,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        if internal.editor.is_focused || !internal.editor.input.is_focused() {
+            return;
+        }
+
+        internal.editor.input.overwrite("");
+        internal.filtered_options = self.state.options.clone();
+        internal.menu = menu::State::default();
+        internal.hover_first(self.on_option_hovered.as_deref(), shell);
+        internal.editor.is_focused = true;
+
+        if let Some(on_open) = self.on_open.take() {
+            shell.publish(on_open);
+        }
+    }
 }
 
 /// The local state of a [`ComboBox`].
@@ -535,6 +556,9 @@ where
     ) {
         let internal = tree.state.downcast_mut::<Internal<T, Renderer>>();
 
+        // An operation may have focused it, before this event edits
+        self.open(internal, shell);
+
         let edit = internal.editor.input.update::<Message>(
             event,
             layout.bounds(),
@@ -554,19 +578,9 @@ where
             internal.hover_first(self.on_option_hovered.as_deref(), shell);
         }
 
+        self.open(internal, shell);
+
         if internal.editor.input.is_focused() {
-            if !internal.editor.is_focused {
-                internal.editor.input.overwrite("");
-                internal.filtered_options = self.state.options.clone();
-                internal.menu = menu::State::default();
-                internal.hover_first(self.on_option_hovered.as_deref(), shell);
-                internal.editor.is_focused = true;
-
-                if let Some(on_open) = self.on_open.take() {
-                    shell.publish(on_open);
-                }
-            }
-
             if let Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(named_key),
                 modifiers,

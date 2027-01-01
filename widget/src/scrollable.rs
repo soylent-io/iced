@@ -1261,9 +1261,8 @@ struct State {
     offset_x: Offset,
     smooth_scroll: bool,
     direction: Direction,
-    target: Option<Target>,
     source: Option<Source>,
-    segment: Segment,
+    glide: Option<Glide>,
     last_frame: Option<Instant>,
     trail: Trail,
     fling: Option<Fling>,
@@ -1273,23 +1272,168 @@ struct State {
     last_notified: Option<Viewport>,
     /// The [`Source`] of the animation that was last reported, if any.
     notified_animation: Option<Source>,
-    /// The offsets a wheel animation is relative to: its segment and target
-    /// are in pixels from them, so that an instant scroll moves it along.
-    wheel_base: Option<(Offset, Offset)>,
-    /// Where the running animation was last drawn, in its coordinates.
-    drawn: Vector,
     last_scrolled: Option<Instant>,
     is_scrollbar_visible: bool,
     last_status: Option<Status>,
     last_id: Option<widget::Id>,
 }
 
+/// A smooth scroll: each axis eases, along one segment in time, from where
+/// it starts to where it rests, in pixels from its base.
 #[derive(Debug, Clone, Copy)]
-struct Segment {
-    start: Point,
+struct Glide {
+    x: Lane,
+    y: Lane,
     started: Instant,
     duration: f32,
+    /// The initial slope of the easing curve.
     slope: f32,
+}
+
+impl Glide {
+    /// A glide at rest at the given offsets.
+    fn at(x: Offset, y: Offset, now: Instant) -> Self {
+        Self {
+            x: Lane::at(x),
+            y: Lane::at(y),
+            started: now,
+            duration: 1.0,
+            slope: 0.0,
+        }
+    }
+
+    fn lane(&self, axis: Axis) -> &Lane {
+        match axis {
+            Axis::X => &self.x,
+            Axis::Y => &self.y,
+        }
+    }
+
+    fn lane_mut(&mut self, axis: Axis) -> &mut Lane {
+        match axis {
+            Axis::X => &mut self.x,
+            Axis::Y => &mut self.y,
+        }
+    }
+
+    /// How far the segment is at `now`, in `[0, 1]`.
+    fn progress(&self, now: Instant) -> f32 {
+        (now.saturating_duration_since(self.started).as_secs_f32() / self.duration).clamp(0.0, 1.0)
+    }
+
+    /// Where the lanes are at `now`, in pixels from their bases.
+    fn position_at(&self, now: Instant) -> Vector {
+        let eased = State::smooth_scroll_progress(self.progress(now), self.slope);
+
+        Vector::new(
+            self.x.start + (self.x.end - self.x.start) * eased,
+            self.y.start + (self.y.end - self.y.start) * eased,
+        )
+    }
+
+    /// The velocity of the lanes at `now`, in pixels per second.
+    fn velocity_at(&self, now: Instant) -> Vector {
+        let progress = self.progress(now);
+
+        if progress >= 1.0 {
+            return Vector::ZERO;
+        }
+
+        let slope = State::smooth_scroll_curve_slope(progress, self.slope) / self.duration;
+
+        Vector::new(
+            (self.x.end - self.x.start) * slope,
+            (self.y.end - self.y.start) * slope,
+        )
+    }
+}
+
+/// An axis of a [`Glide`].
+#[derive(Debug, Clone, Copy)]
+struct Lane {
+    /// The offset the lane is relative to; a jump moves it.
+    base: Offset,
+    /// Where the segment starts, in pixels from the base.
+    start: f32,
+    /// Where the segment ends, in pixels from the base.
+    end: f32,
+    /// Where the lane rests, in pixels from the base.
+    rest: f32,
+    /// Where the lane was last drawn, in pixels from the base.
+    drawn: f32,
+    /// Whether the lane scrolls by a delta (the wheel, `scroll_by`, a rail
+    /// page), which a jump moves along; a jump stops any other lane.
+    is_delta: bool,
+}
+
+impl Lane {
+    /// A lane at rest at `base`.
+    fn at(base: Offset) -> Self {
+        Self {
+            base,
+            start: 0.0,
+            end: 0.0,
+            rest: 0.0,
+            drawn: 0.0,
+            is_delta: false,
+        }
+    }
+
+    /// Moves the lane onto `base`, shifting its coordinates by `shift`.
+    fn rebase(&mut self, base: Offset, shift: f32) {
+        self.base = base;
+        self.start += shift;
+        self.end += shift;
+        self.rest += shift;
+        self.drawn += shift;
+    }
+
+    /// Stops the lane where it was drawn.
+    fn stop(&mut self) {
+        self.start = self.drawn;
+        self.end = self.drawn;
+        self.rest = self.drawn;
+    }
+
+    /// The absolute offset of the base.
+    fn origin(&self, viewport: f32, content: f32) -> f32 {
+        self.base.absolute(viewport, content)
+    }
+
+    /// Where the lane heads, in absolute offsets.
+    fn destination(&self, viewport: f32, content: f32) -> f32 {
+        State::clamp_offset(
+            self.origin(viewport, content) + self.rest,
+            viewport,
+            content,
+        )
+    }
+
+    /// The offset the lane settles at: its base where it rests there, e.g. a
+    /// snap, despite a leftover below a pixel.
+    fn settled(&self, viewport: f32, content: f32) -> Offset {
+        let origin = self.origin(viewport, content);
+        let end = self.destination(viewport, content);
+
+        if self.rest == 0.0 || (self.base.is_snapped() && (end - origin).abs() < 0.5) {
+            self.base
+        } else {
+            Offset::Absolute(end)
+        }
+    }
+
+    /// The offset the lane was drawn at: its base, until it moves.
+    fn drawn_offset(&self, viewport: f32, content: f32) -> Offset {
+        if self.drawn == 0.0 {
+            self.base
+        } else {
+            Offset::Absolute(State::clamp_offset(
+                self.origin(viewport, content) + self.drawn,
+                viewport,
+                content,
+            ))
+        }
+    }
 }
 
 /// The recent positions of the finger that scrolls.
@@ -1569,6 +1713,22 @@ impl Axis {
         }
     }
 
+    /// The component of the given `vector` along this axis.
+    fn get(self, vector: Vector) -> f32 {
+        match self {
+            Axis::X => vector.x,
+            Axis::Y => vector.y,
+        }
+    }
+
+    /// The component of the given `vector` along this axis, mutably.
+    fn get_mut(self, vector: &mut Vector) -> &mut f32 {
+        match self {
+            Axis::X => &mut vector.x,
+            Axis::Y => &mut vector.y,
+        }
+    }
+
     /// A [`Vector`] with the given `value` on this axis and `0.0` on the
     /// other.
     fn vector(self, value: f32) -> Vector {
@@ -1586,14 +1746,8 @@ impl Default for State {
             offset_x: Offset::Absolute(0.0),
             smooth_scroll: true,
             direction: Direction::default(),
-            target: None,
             source: None,
-            segment: Segment {
-                start: Point::ORIGIN,
-                started: Instant::now(),
-                duration: 0.0,
-                slope: 0.0,
-            },
+            glide: None,
             last_frame: None,
             trail: Trail::default(),
             fling: None,
@@ -1602,8 +1756,6 @@ impl Default for State {
             keyboard_modifiers: keyboard::Modifiers::default(),
             last_notified: None,
             notified_animation: None,
-            wheel_base: None,
-            drawn: Vector::ZERO,
             last_scrolled: None,
             is_scrollbar_visible: true,
             last_status: None,
@@ -1732,15 +1884,6 @@ impl Target {
         );
 
         Self { x, y, destination }
-    }
-
-    /// A [`Target`] that settles at the given absolute `destination`.
-    fn absolute(destination: Vector) -> Self {
-        Self {
-            x: Offset::Absolute(destination.x),
-            y: Offset::Absolute(destination.y),
-            destination,
-        }
     }
 }
 
@@ -2128,67 +2271,9 @@ impl State {
         }
     }
 
-    /// Moves the *target* scroll offset by `delta`, for smooth scrolling.
-    ///
-    /// The delta is accumulated onto the pending target, if any; the target
-    /// is then animated via [`State::scroll_smoothly_to`].
-    fn scroll_smoothly(
-        &mut self,
-        delta: Vector<f32>,
-        bounds: Rectangle,
-        content: Size,
-        now: Instant,
-    ) {
-        let (_, destination) = self.pending(delta, bounds, content);
-
-        self.scroll_smoothly_to(Target::absolute(destination), bounds, content, now);
-    }
-
-    /// Scrolls smoothly to the given `target`.
-    ///
-    /// The target replaces any pending one. If a segment is already running,
-    /// it is retargeted from the current position and velocity, so that
-    /// scrolling flows instead of restarting.
-    ///
-    /// The target is then eased towards on each frame, via [`State::step`],
-    /// with an ease-in-out animation whose duration depends on the distance:
-    /// short scrolls get a longer (softer) animation, while long scrolls get a
-    /// shorter (snappier) one.
-    fn scroll_smoothly_to(
-        &mut self,
-        target: Target,
-        bounds: Rectangle,
-        content: Size,
-        now: Instant,
-    ) {
-        self.unanchor(bounds, content);
-        self.animate(target, bounds, content, now);
-    }
-
-    /// Moves the wheel's target by `delta`, relative to the offsets that an
-    /// instant scroll sets, taking over any other animation.
-    fn glide(
-        &mut self,
-        delta: Vector,
-        direction: Direction,
-        bounds: Rectangle,
-        content: Size,
-        now: Instant,
-    ) {
-        // Only the axes with a scrollbar move
-        let delta = Vector::new(
-            if direction.horizontal().is_some() {
-                delta.x
-            } else {
-                0.0
-            },
-            if direction.vertical().is_some() {
-                delta.y
-            } else {
-                0.0
-            },
-        );
-
+    /// Scrolls smoothly by `delta` from where the running glide rests,
+    /// taking it over. The axes it moves move along with a jump.
+    fn glide(&mut self, delta: Vector, bounds: Rectangle, content: Size, now: Instant) {
         let (pending, destination) = self.pending(delta, bounds, content);
 
         if destination == pending {
@@ -2202,122 +2287,152 @@ impl State {
             return;
         }
 
-        self.anchor(bounds, content);
+        let mut glide = self.glide_or_rest(now);
 
-        let target = Target::absolute(destination - self.wheel_origin(bounds, content));
-        self.animate(target, bounds, content, now);
+        for axis in [Axis::X, Axis::Y] {
+            let (viewport, length) = (axis.length(bounds), axis.length(content));
+
+            if axis.get(destination) != axis.get(pending) {
+                let lane = glide.lane_mut(axis);
+
+                lane.rest = axis.get(destination) - lane.origin(viewport, length);
+                lane.is_delta = true;
+            }
+        }
+
+        self.ease(glide, bounds, content, now);
+    }
+
+    /// Scrolls smoothly to the given offsets; an axis set to `None` stops.
+    fn animate_to(
+        &mut self,
+        x: Option<Offset>,
+        y: Option<Offset>,
+        bounds: Rectangle,
+        content: Size,
+        source: Source,
+    ) {
+        let _ = self.take_over(source, bounds, content, |state| {
+            // Heading there already, in the same units: nothing to do
+            if let Some(target) = state.absolute_target(bounds, content)
+                && x.is_none_or(|x| x == target.x)
+                && y.is_none_or(|y| y == target.y)
+            {
+                return;
+            }
+
+            let mut glide = state.glide_or_rest(now());
+
+            for (axis, offset) in [(Axis::X, x), (Axis::Y, y)] {
+                let (viewport, length) = (axis.length(bounds), axis.length(content));
+                let lane = glide.lane_mut(axis);
+
+                match offset {
+                    Some(offset) => {
+                        let shift =
+                            lane.origin(viewport, length) - offset.absolute(viewport, length);
+
+                        lane.rebase(offset, shift);
+                        lane.rest = 0.0;
+                        lane.is_delta = false;
+                    }
+                    None => lane.stop(),
+                }
+            }
+
+            state.ease(glide, bounds, content, now());
+        });
+    }
+
+    /// The running glide, or one at rest at the current offsets.
+    fn glide_or_rest(&self, now: Instant) -> Glide {
+        self.glide
+            .unwrap_or_else(|| Glide::at(self.offset_x, self.offset_y, now))
+    }
+
+    /// Runs `glide`, stopping any fling; its segment restarts unless it
+    /// rests where the running one does.
+    fn ease(&mut self, glide: Glide, bounds: Rectangle, content: Size, now: Instant) {
+        self.stop_fling();
+
+        let running = self.destination(bounds, content);
+        self.glide = Some(glide);
+
+        if running == self.destination(bounds, content) {
+            return;
+        }
+
+        // The scroll is requested between frames; start the segment one
+        // nominal frame early so that the first drawn frame already shows
+        // progress
+        self.retarget(
+            bounds,
+            content,
+            now - Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY),
+        );
     }
 
     /// Where the running animation is heading, in absolute offsets, and where
     /// it would head with `delta` added, so that quick movements do not lose
     /// their (not yet scrolled) distance.
     fn pending(&self, delta: Vector, bounds: Rectangle, content: Size) -> (Vector, Vector) {
-        let pending = self.absolute_target(bounds, content).map_or_else(
-            || self.position(bounds, content),
-            |target| target.destination,
-        );
+        let pending = self
+            .destination(bounds, content)
+            .unwrap_or_else(|| self.position(bounds, content));
 
         (pending, Self::clamp(pending + delta, bounds, content))
     }
 
-    /// Animates towards `target`, in the coordinates of the running
-    /// animation.
-    fn animate(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
-        self.stop_fling();
-
-        let current = self.position(bounds, content) - self.wheel_origin(bounds, content);
-
-        // The scroll is requested between frames; start the animation one
-        // nominal frame early so that the first drawn frame already shows
-        // progress
-        let now = now - Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
-
-        // Nothing to animate: the content fits, or we're already at the target
-        if target.destination == current {
-            self.target = Some(target);
-            self.settle(bounds, content);
+    /// Restarts the segment of the glide at `now`, from where it is and at
+    /// its velocity, towards where its lanes rest, so that scrolling flows
+    /// instead of restarting.
+    fn retarget(&mut self, bounds: Rectangle, content: Size, now: Instant) {
+        let Some(mut glide) = self.glide else {
             return;
-        }
+        };
 
-        let Some(ongoing) = self.target else {
-            // A new scroll run: start a fresh segment from rest at the
-            // current position
-            let distance = (target.destination.x - current.x)
-                .abs()
-                .max((target.destination.y - current.y).abs());
+        let position = glide.position_at(now);
+        let velocity = glide.velocity_at(now);
 
-            self.target = Some(target);
-            self.drawn = current;
-            self.segment = Segment {
-                start: Point::ORIGIN + current,
-                started: now,
-                duration: Self::smooth_scroll_duration(distance),
-                slope: 0.0,
+        // Start from the current position, within the edges
+        let mut start = Vector::ZERO;
+        let mut clamped = Vector::ZERO;
+        let mut distance = Vector::ZERO;
+
+        for axis in [Axis::X, Axis::Y] {
+            let (viewport, length) = (axis.length(bounds), axis.length(content));
+            let lane = glide.lane(axis);
+            let origin = lane.origin(viewport, length);
+            let current = axis.get(position);
+            let absolute = origin + current;
+            let within = Self::clamp_offset(absolute, viewport, length);
+
+            let from = if within == absolute {
+                current
+            } else {
+                within - origin
             };
-            self.last_frame = Some(now);
-            return;
-        };
 
-        // The target is unchanged: keep the running segment as is
-        if ongoing.destination == target.destination {
-            return;
+            *axis.get_mut(&mut start) = from;
+            *axis.get_mut(&mut clamped) = within;
+            *axis.get_mut(&mut distance) = lane.rest - from;
         }
 
-        self.retarget(target, bounds, content, now);
-    }
+        // The signed dimension with the largest magnitude, like Chromium's
+        let major = if distance.x.abs() > distance.y.abs() {
+            Axis::X
+        } else {
+            Axis::Y
+        };
+        let max_dimension = major.get(distance);
 
-    /// Retargets the running segment towards `target`, from the current
-    /// position and velocity, so that scrolling flows instead of restarting.
-    fn retarget(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
-        // Retarget the running segment from the current position, within the
-        // edges
-        let origin = self.wheel_origin(bounds, content);
-        let position = self.animated_position(now);
-        let absolute = position - Point::ORIGIN + origin;
-        let clamped = Self::clamp(absolute, bounds, content);
-
-        let start = if clamped == absolute {
-            position
-        } else {
-            Point::ORIGIN + (clamped - origin)
-        };
-        let new = Vector::new(
-            target.destination.x - start.x,
-            target.destination.y - start.y,
-        );
-
-        // The current velocity along the largest dimension of the new segment,
-        // from the running one's along its own; none into an edge
-        let ongoing = self
-            .target
-            .map_or(Vector::ZERO, |target| target.destination)
-            - (self.segment.start - Point::ORIGIN);
-        let ongoing_major = if ongoing.x.abs() > ongoing.y.abs() {
-            ongoing.x
-        } else {
-            ongoing.y
-        };
-        let (along, major_start, viewport, length) = if new.x.abs() > new.y.abs() {
-            (ongoing.x, clamped.x, bounds.width, content.width)
-        } else {
-            (ongoing.y, clamped.y, bounds.height, content.height)
-        };
-        let velocity = if ongoing_major == 0.0 {
-            0.0
-        } else {
-            self.animated_velocity(now) * along / ongoing_major
-        };
-        let end = (length - viewport).max(0.0);
+        // The current velocity along it; none into an edge
+        let velocity = major.get(velocity);
+        let end = (major.length(content) - major.length(bounds)).max(0.0);
+        let major_start = major.get(clamped);
         let is_into_edge =
             (major_start <= 0.0 && velocity < 0.0) || (major_start >= end && velocity > 0.0);
         let velocity = if is_into_edge { 0.0 } else { velocity };
-
-        // The signed dimension with the largest magnitude, like Chromium's
-        let max_dimension = if new.x.abs() > new.y.abs() {
-            new.x
-        } else {
-            new.y
-        };
 
         // The new duration, bounded so that a small delta added at high
         // velocity does not "rubber band"; a bound with the wrong sign means
@@ -2331,25 +2446,29 @@ impl State {
             }
         }
 
+        for axis in [Axis::X, Axis::Y] {
+            let lane = glide.lane_mut(axis);
+
+            lane.start = axis.get(start);
+            lane.end = lane.rest;
+        }
+
+        self.glide = Some(glide);
+
         if max_dimension.abs() < 0.01 || duration < 0.01 {
             // The new target is right on top of us: end the animation now
-            self.target = Some(target);
             self.settle(bounds, content);
             return;
         }
 
         // Adjust the initial slope of the new segment so that it starts with
         // the current velocity
-        let slope = (velocity * (duration / max_dimension))
+        glide.slope = (velocity * (duration / max_dimension))
             .clamp(-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP);
+        glide.started = now;
+        glide.duration = duration;
 
-        self.target = Some(target);
-        self.segment = Segment {
-            start,
-            started: now,
-            duration,
-            slope,
-        };
+        self.glide = Some(glide);
         self.last_frame = Some(now);
     }
 
@@ -2358,73 +2477,57 @@ impl State {
     ///
     /// Returns `true` if the animation is still in progress.
     fn step(&mut self, now: Instant, bounds: Rectangle, content: Size) -> bool {
-        let Some(target) = self.target else {
+        let Some(mut glide) = self.glide else {
             return false;
         };
 
-        // The bounds and content may have changed while the animation is
-        // running; re-resolve the target, and retarget if it moved. A wheel
-        // animation follows its base instead.
-        if self.wheel_base.is_none() {
-            let resolved = Target::new(target.x, target.y, bounds, content);
-            let clamped = Self::clamp(resolved.destination, bounds, content);
-
-            if clamped != target.destination {
-                // Keep the offsets of an axis within the edges (e.g. a snap)
-                let axis = |offset: Offset, resolved: f32, clamped: f32| {
-                    if resolved == clamped {
-                        offset
-                    } else {
-                        Offset::Absolute(clamped)
-                    }
-                };
-
-                let resolved = Target {
-                    x: axis(target.x, resolved.destination.x, clamped.x),
-                    y: axis(target.y, resolved.destination.y, clamped.y),
-                    destination: clamped,
-                };
-
-                self.retarget(resolved, bounds, content, now);
-            }
-        }
-
-        if self.target.is_none() {
-            return false;
-        }
-
-        let t = (now - self.segment.started).as_secs_f32();
-        let progress = (t / self.segment.duration).clamp(0.0, 1.0);
-
-        if progress >= 1.0 {
+        if glide.progress(now) >= 1.0 {
             self.settle(bounds, content);
             return false;
         }
 
-        self.drawn = self.animated_position(now) - Point::ORIGIN;
+        let position = glide.position_at(now);
+        glide.x.drawn = position.x;
+        glide.y.drawn = position.y;
+        self.glide = Some(glide);
 
-        let position = Self::clamp(
-            self.drawn + self.wheel_origin(bounds, content),
-            bounds,
-            content,
-        );
-
-        // A wheel animation held at an edge, e.g. after the content shrank,
-        // has nothing left to show
-        if self.wheel_base.is_some()
-            && self
-                .absolute_target(bounds, content)
-                .map(|target| target.destination)
-                == Some(position)
-        {
+        // A glide held at an edge, e.g. after the content shrank, has nothing
+        // left to show
+        if self.destination(bounds, content) == Some(self.drawn_position(bounds, content)) {
             self.settle(bounds, content);
             return false;
         }
-        self.offset_x = Offset::Absolute(position.x);
-        self.offset_y = Offset::Absolute(position.y);
 
+        self.draw(bounds, content);
         self.last_frame = Some(now);
         true
+    }
+
+    /// Sets the offsets to where the glide was drawn.
+    fn draw(&mut self, bounds: Rectangle, content: Size) {
+        if let Some(glide) = self.glide {
+            self.offset_x = glide.x.drawn_offset(bounds.width, content.width);
+            self.offset_y = glide.y.drawn_offset(bounds.height, content.height);
+        }
+    }
+
+    /// Where the glide was drawn, in absolute offsets.
+    fn drawn_position(&self, bounds: Rectangle, content: Size) -> Vector {
+        self.glide.map_or_else(
+            || self.position(bounds, content),
+            |glide| {
+                Vector::new(
+                    glide
+                        .x
+                        .drawn_offset(bounds.width, content.width)
+                        .absolute(bounds.width, content.width),
+                    glide
+                        .y
+                        .drawn_offset(bounds.height, content.height)
+                        .absolute(bounds.height, content.height),
+                )
+            },
+        )
     }
 
     /// Starts a fling with the velocity of the finger that was just lifted.
@@ -2535,8 +2638,8 @@ impl State {
     ///
     /// This ensures that direct manipulation (scrollbar drags, touch scrolling,
     /// auto-scrolling) always takes priority over a pending wheel animation.
-    /// Instant programmatic scrolling moves a wheel animation along instead;
-    /// see [`State::jump`].
+    /// Instant programmatic scrolling moves a glide along instead; see
+    /// [`State::jump`].
     fn cancel(&mut self) {
         self.stop_fling();
         self.end_animation();
@@ -2556,93 +2659,33 @@ impl State {
         Target::new(self.offset_x, self.offset_y, bounds, content).destination
     }
 
-    /// Where the coordinates of a wheel animation start.
-    fn wheel_origin(&self, bounds: Rectangle, content: Size) -> Vector {
-        self.wheel_base.map_or(Vector::ZERO, |(x, y)| {
-            Target::new(x, y, bounds, content).destination
-        })
+    /// Where the glide heads, in absolute offsets.
+    fn destination(&self, bounds: Rectangle, content: Size) -> Option<Vector> {
+        let glide = self.glide?;
+
+        Some(Vector::new(
+            glide.x.destination(bounds.width, content.width),
+            glide.y.destination(bounds.height, content.height),
+        ))
     }
 
-    /// The [`Target`] of the running animation, in absolute offsets.
+    /// The [`Target`] the glide settles at.
     fn absolute_target(&self, bounds: Rectangle, content: Size) -> Option<Target> {
-        let target = self.target?;
+        let glide = self.glide?;
 
-        if self.wheel_base.is_none() {
-            return Some(Target::new(target.x, target.y, bounds, content));
-        }
-
-        let destination = self.wheel_origin(bounds, content) + target.destination;
-
-        Some(Target::absolute(Self::clamp(destination, bounds, content)))
+        Some(Target::new(
+            glide.x.settled(bounds.width, content.width),
+            glide.y.settled(bounds.height, content.height),
+            bounds,
+            content,
+        ))
     }
 
-    /// Makes the running animation, if any, a wheel animation, relative to
-    /// the offsets it was heading to; at rest, to the current ones.
-    fn anchor(&mut self, bounds: Rectangle, content: Size) {
-        if self.wheel_base.is_some() {
-            return;
-        }
-
-        self.wheel_base = Some(
-            self.target
-                .map_or((self.offset_x, self.offset_y), |target| {
-                    (target.x, target.y)
-                }),
-        );
-
-        let origin = self.wheel_origin(bounds, content);
-        self.segment.start -= origin;
-        self.drawn -= origin;
-        self.target = self
-            .target
-            .map(|target| Target::absolute(target.destination - origin));
-    }
-
-    /// Turns a wheel animation into an absolute one, so that another source
-    /// can take it over.
-    fn unanchor(&mut self, bounds: Rectangle, content: Size) {
-        if self.wheel_base.is_none() {
-            return;
-        }
-
-        // Unclamped, so that the segment keeps its course; the next step
-        // retargets it within the edges
-        let origin = self.wheel_origin(bounds, content);
-        self.segment.start += origin;
-        self.drawn += origin;
-        self.target = self
-            .target
-            .map(|target| Target::absolute(target.destination + origin));
-        self.wheel_base = None;
-    }
-
-    /// Ends the running animation on its target, keeping relative (snapped)
-    /// offsets; a wheel animation keeps a snapped base on an axis where it
-    /// ends there, e.g. one it did not move or one pushed against the edge
-    /// the base is snapped to.
+    /// Ends the glide where its lanes rest.
     fn settle(&mut self, bounds: Rectangle, content: Size) {
-        if let Some(target) = self.target {
-            match self.wheel_base {
-                Some((x, y)) => {
-                    let axis = |base: Offset, rest: f32, viewport: f32, content: f32| {
-                        let origin = base.absolute(viewport, content);
-                        let end = Self::clamp_offset(origin + rest, viewport, content);
-
-                        match base {
-                            // A snap stays, despite a leftover below a pixel
-                            Offset::Relative(_) if (end - origin).abs() < 0.5 => base,
-                            _ => Offset::Absolute(end),
-                        }
-                    };
-
-                    self.offset_x = axis(x, target.destination.x, bounds.width, content.width);
-                    self.offset_y = axis(y, target.destination.y, bounds.height, content.height);
-                }
-                None => {
-                    self.offset_x = target.x;
-                    self.offset_y = target.y;
-                }
-            }
+        if let Some(glide) = self.glide {
+            self.offset_x = glide.x.settled(bounds.width, content.width);
+            self.offset_y = glide.y.settled(bounds.height, content.height);
         }
 
         self.end_animation();
@@ -2672,9 +2715,8 @@ impl State {
 
     /// Ends the running animation, if any, where it is.
     fn end_animation(&mut self) {
-        self.target = None;
+        self.glide = None;
         self.last_frame = None;
-        self.wheel_base = None;
         self.notified_animation = None;
     }
 
@@ -2695,49 +2737,6 @@ impl State {
         } else {
             0.0
         }
-    }
-
-    /// The animated position at `now`, or [`Point::ORIGIN`] if a segment is
-    /// not running.
-    fn animated_position(&self, now: Instant) -> Point {
-        let Some(target) = self.target else {
-            return Point::ORIGIN;
-        };
-
-        let started = self.segment.started;
-
-        let t = (now - started).as_secs_f32();
-        let progress = (t / self.segment.duration).clamp(0.0, 1.0);
-        let bez = Self::smooth_scroll_progress(progress, self.segment.slope);
-
-        Point::new(
-            self.segment.start.x + (target.destination.x - self.segment.start.x) * bez,
-            self.segment.start.y + (target.destination.y - self.segment.start.y) * bez,
-        )
-    }
-
-    /// The animated velocity at `now`, in pixels per second along the
-    /// segment's largest dimension, or `0.0` if a segment is not running.
-    fn animated_velocity(&self, now: Instant) -> f32 {
-        let Some(target) = self.target else {
-            return 0.0;
-        };
-
-        let started = self.segment.started;
-
-        let t = (now - started).as_secs_f32();
-        let progress = (t / self.segment.duration).clamp(0.0, 1.0);
-
-        if progress >= 1.0 {
-            return 0.0;
-        }
-
-        let dx = target.destination.x - self.segment.start.x;
-        let dy = target.destination.y - self.segment.start.y;
-        let max_dimension = if dx.abs() > dy.abs() { dx } else { dy };
-
-        Self::smooth_scroll_curve_slope(progress, self.segment.slope) * max_dimension
-            / self.segment.duration
     }
 
     /// The duration (in seconds) of a smooth scrolling segment covering the
@@ -2858,7 +2857,7 @@ impl State {
         };
 
         // A new animation, or a new source of one, is reported before it moves
-        let animation = self.source.filter(|_| self.target.is_some());
+        let animation = self.source.filter(|_| self.glide.is_some());
         let is_new_animation = animation.is_some() && animation != self.notified_animation;
         self.notified_animation = animation;
 
@@ -2883,7 +2882,7 @@ impl State {
         // The notification's source: the scroll in progress or pending, or,
         // when the scroll position changed on its own, what changed in the
         // layout
-        let source = if self.target.is_some() {
+        let source = if self.glide.is_some() {
             // An in-flight animation: report the segment's source, keeping it
             // so that the settle notification reports it too
             self.source
@@ -2987,7 +2986,7 @@ impl State {
         // The initial page step: animated like a wheel scroll, or applied
         // immediately when smooth scrolling is disabled
         if smooth {
-            self.scroll_smoothly(axis.vector(direction * page_step), bounds, content, now);
+            self.glide(axis.vector(direction * page_step), bounds, content, now);
         } else {
             self.scroll(axis.vector(direction * page_step), bounds, content);
         }
@@ -3112,16 +3111,11 @@ impl State {
         let x = offset.x.map(|x| Offset::Relative(x.clamp(0.0, 1.0)));
         let y = offset.y.map(|y| Offset::Relative(y.clamp(0.0, 1.0)));
 
-        if !self.should_scroll_smoothly(animation) {
+        if self.should_scroll_smoothly(animation) {
+            self.animate_to(x, y, bounds, content, source);
+        } else {
             self.jump(x, y, bounds, content, source, animation != Animation::Stop);
-            return;
         }
-
-        // Keep the current offsets of the axes the snap does not target
-        let x = x.unwrap_or(self.offset_x);
-        let y = y.unwrap_or(self.offset_y);
-
-        self.animate_to(Target::new(x, y, bounds, content), bounds, content, source);
     }
 
     /// Scrolls to the given [`AbsoluteOffset`], with the given [`Animation`].
@@ -3146,49 +3140,25 @@ impl State {
             return;
         }
 
-        // Scroll the targeted axes to their clamped absolute offsets, and
-        // keep the current offsets of the axes the scroll does not target
+        // Scroll the targeted axes to their clamped absolute offsets
         let x = offset
             .x
-            .map(|x| Offset::Absolute(Self::clamp_offset(x, bounds.width, content.width)))
-            .unwrap_or(self.offset_x);
+            .map(|x| Offset::Absolute(Self::clamp_offset(x, bounds.width, content.width)));
         let y = offset
             .y
-            .map(|y| Offset::Absolute(Self::clamp_offset(y, bounds.height, content.height)))
-            .unwrap_or(self.offset_y);
+            .map(|y| Offset::Absolute(Self::clamp_offset(y, bounds.height, content.height)));
 
-        self.animate_to(Target::new(x, y, bounds, content), bounds, content, source);
-    }
-
-    /// Scrolls smoothly to the given [`Target`] for the given [`Source`].
-    fn animate_to(&mut self, target: Target, bounds: Rectangle, content: Size, source: Source) {
-        let _ = self.take_over(source, bounds, content, |state| {
-            // Heading where the wheel is, in the same units: nothing to do
-            if state.wheel_base.is_some() && state.absolute_target(bounds, content) == Some(target)
-            {
-                return;
-            }
-
-            state.unanchor(bounds, content);
-
-            match state.target {
-                // Keep the running segment, with the new offsets (e.g. a snap)
-                Some(ongoing) if ongoing.destination == target.destination => {
-                    state.target = Some(target);
-                }
-                _ => state.scroll_smoothly_to(target, bounds, content, now()),
-            }
-        });
+        self.animate_to(x, y, bounds, content, source);
     }
 
     /// Moves to the given offsets at once, for the given [`Source`].
     ///
-    /// A wheel animation moves along: it is relative to the offsets set
-    /// here, so that what it had left to go (e.g. a notch) is kept, and it
-    /// keeps reporting [`Source::Wheel`], unless it does not keep the wheel
-    /// (i.e. [`Animation::Stop`]): then it stops, and an axis it has not
-    /// moved keeps its snap. Any other animation, and a fling, stops, but a
-    /// fling goes on when the jump keeps the wheel and names no axis.
+    /// A glide moves along: a lane that scrolls by a delta (the wheel,
+    /// `scroll_by`, a rail page) keeps what it had left to go, at most what
+    /// it added, and the glide keeps its source; any other lane stops.
+    /// Unless the jump keeps the wheel (i.e. [`Animation::Stop`]): then the
+    /// glide stops, and an axis it has not moved keeps its snap. A fling
+    /// stops, unless the jump keeps the wheel and names no axis.
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
@@ -3203,81 +3173,64 @@ impl State {
         source: Source,
         keeps_wheel: bool,
     ) {
-        // Nothing to move: a fling goes on (the wheel moves along below)
-        if x.is_none() && y.is_none() && keeps_wheel && self.target.is_none() {
-            return;
-        }
-
-        if let Some((base_x, base_y)) = self.wheel_base
-            && keeps_wheel
-        {
-            let scrolled = self.drawn;
-
-            // A jumped axis shows the jump, with what the wheel had left to
-            // go still to come: at most what the wheel itself added, not what
-            // was left of an animation it took over
-            let axis = |jumped: bool, scrolled: f32, destination: f32| {
-                if jumped {
-                    let rest = destination - scrolled;
-
-                    (
-                        -scrolled,
-                        rest.clamp(destination.min(0.0), destination.max(0.0)),
-                    )
-                } else {
-                    (0.0, destination)
-                }
-            };
-
-            self.wheel_base = Some((x.unwrap_or(base_x), y.unwrap_or(base_y)));
-
-            if let Some(x) = x {
-                self.offset_x = x;
-            }
-
-            if let Some(y) = y {
-                self.offset_y = y;
-            }
-
-            if let Some(target) = self.target {
-                let (shift_x, x) = axis(x.is_some(), scrolled.x, target.destination.x);
-                let (shift_y, y) = axis(y.is_some(), scrolled.y, target.destination.y);
-                let shift = Vector::new(shift_x, shift_y);
-
-                self.segment.start += shift;
-                self.drawn += shift;
-                self.target = Some(Target::absolute(target.destination + shift));
-
-                let destination = Target::absolute(Vector::new(x, y));
-
-                if Some(destination) != self.target {
-                    self.retarget(destination, bounds, content, now());
-                }
-            }
-
-            // Nothing left to show, e.g. pushed against an edge
-            if self
-                .absolute_target(bounds, content)
-                .map(|target| target.destination)
-                == Some(self.position(bounds, content))
-            {
-                self.settle(bounds, content);
-            }
-
+        // Nothing to move: a fling goes on
+        if x.is_none() && y.is_none() && keeps_wheel && self.glide.is_none() {
             return;
         }
 
         let before = self.motion(bounds, content);
 
-        // A stopped wheel keeps a snapped base on an axis it has not moved,
-        // like a settled one
-        if let Some((base_x, base_y)) = self.wheel_base {
-            if matches!(base_x, Offset::Relative(_)) && self.drawn.x.abs() < 0.5 {
-                self.offset_x = base_x;
+        if keeps_wheel && let Some(mut glide) = self.glide {
+            for (axis, offset) in [(Axis::X, x), (Axis::Y, y)] {
+                let lane = glide.lane_mut(axis);
+
+                let Some(offset) = offset else {
+                    if !lane.is_delta {
+                        lane.stop();
+                    }
+
+                    continue;
+                };
+
+                // The jump shows at once, with what the lane had left to go
+                // still to come
+                let rest = lane.rest;
+                lane.rebase(offset, -lane.drawn);
+
+                if lane.is_delta {
+                    lane.rest = lane.rest.clamp(rest.min(0.0), rest.max(0.0));
+                } else {
+                    lane.stop();
+                }
+
+                *self.offset_mut(axis) = offset;
             }
 
-            if matches!(base_y, Offset::Relative(_)) && self.drawn.y.abs() < 0.5 {
-                self.offset_y = base_y;
+            self.glide = Some(glide);
+
+            // Nothing left to show, e.g. pushed against an edge
+            if self.destination(bounds, content) == Some(self.drawn_position(bounds, content)) {
+                self.settle(bounds, content);
+
+                if self.motion(bounds, content) != before {
+                    self.source = Some(source);
+                }
+            } else if glide.x.rest != glide.x.end || glide.y.rest != glide.y.end {
+                self.retarget(bounds, content, now());
+            }
+
+            return;
+        }
+
+        // A stopped glide keeps a snapped base on an axis it has not moved,
+        // like a settled one
+        if let Some(glide) = self.glide {
+            for axis in [Axis::X, Axis::Y] {
+                let lane = glide.lane(axis);
+
+                if lane.base.is_snapped() && lane.drawn.abs() < 0.5 {
+                    *self.offset_mut(axis) = lane.base;
+                }
             }
         }
 
@@ -3309,7 +3262,7 @@ impl State {
 
         if self.should_scroll_smoothly(animation) {
             let _ = self.take_over(Source::Operation, bounds, content, |state| {
-                state.scroll_smoothly(delta, bounds, content, now());
+                state.glide(delta, bounds, content, now());
             });
         } else {
             // Only the axes that move change, keeping a snapped one as it is
@@ -3457,7 +3410,7 @@ impl State {
                 }
             }
 
-            if self.target.is_some() {
+            if self.glide.is_some() {
                 interact.request_redraw = true;
             } else if let Interaction::AutoScrolling {
                 origin,
@@ -3531,7 +3484,7 @@ impl State {
 
             // A source that did not produce a notification must not be
             // attributed to a later one
-            if self.target.is_none() {
+            if self.glide.is_none() {
                 self.source = None;
             }
         }
@@ -3849,7 +3802,21 @@ impl State {
 
                 let _ = self.take_over(Source::Wheel, bounds, content, |state| {
                     if smooth_scroll && is_significant {
-                        state.glide(delta, direction, bounds, content, now());
+                        // Only the axes with a scrollbar move
+                        let delta = Vector::new(
+                            if direction.horizontal().is_some() {
+                                delta.x
+                            } else {
+                                0.0
+                            },
+                            if direction.vertical().is_some() {
+                                delta.y
+                            } else {
+                                0.0
+                            },
+                        );
+
+                        state.glide(delta, bounds, content, now());
                     } else {
                         state.scroll(delta, bounds, content);
                     }
@@ -3864,17 +3831,17 @@ impl State {
 
                 // A source that did not produce a notification must not be
                 // attributed to a later one
-                if !has_scrolled && self.target.is_none() {
+                if !has_scrolled && self.glide.is_none() {
                     self.source = None;
                 }
 
-                let in_transaction = self.last_scrolled.is_some() || self.target.is_some();
+                let in_transaction = self.last_scrolled.is_some() || self.glide.is_some();
 
                 if has_scrolled || in_transaction {
                     update.capture = true;
                 }
 
-                if self.target.is_some() {
+                if self.glide.is_some() {
                     update.request_redraw = true;
                 }
             }
@@ -4032,6 +3999,14 @@ impl State {
                 self.offset_y =
                     Offset::Absolute(self.offset_y.absolute(bounds.height, content.height));
             }
+        }
+    }
+
+    /// The offset of the given axis.
+    fn offset_mut(&mut self, axis: Axis) -> &mut Offset {
+        match axis {
+            Axis::X => &mut self.offset_x,
+            Axis::Y => &mut self.offset_y,
         }
     }
 

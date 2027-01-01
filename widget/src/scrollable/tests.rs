@@ -1686,3 +1686,40 @@ fn a_jump_that_moves_nothing_keeps_a_notch() {
     assert!(!is_still(&mut ui));
     assert!(ui.offset() > before);
 }
+
+fn scroll_by(y: f32, animation: Animation) -> impl Operation {
+    operation::scrollable::scroll_by("list".into(), AbsoluteOffset { x: 0.0, y }, animation)
+}
+
+#[test]
+fn a_jump_keeps_the_rest_of_a_smooth_scroll_by() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_by(NOTCH, Animation::Smooth));
+    assert!(ui.frame(FRAME));
+    let scrolled = ui.offset();
+
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    assert!(
+        (ui.offset() - (5000.0 + NOTCH - scrolled)).abs() < 0.01,
+        "{}",
+        ui.offset()
+    );
+}
+
+#[test]
+fn a_jump_that_moves_nothing_keeps_a_smooth_scroll_by() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_by(NOTCH, Animation::Smooth));
+    assert!(ui.frame(FRAME));
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset { x: None, y: None },
+        Animation::Instant,
+    ));
+    let _ = ui.settle(FRAME);
+
+    assert!((ui.offset() - NOTCH).abs() < 0.01, "{}", ui.offset());
+}

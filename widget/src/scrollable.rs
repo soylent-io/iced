@@ -2592,20 +2592,31 @@ impl State {
         }
     }
 
-    /// Stops the fling on the given axes.
+    /// Stops the fling on the given axes, and the one a touch stopped, so
+    /// that no flick carries it on there.
     fn stop_fling_on(&mut self, x: bool, y: bool) {
-        if let Some(fling) = &mut self.fling {
-            if x {
-                fling.velocity.x = 0.0;
-            }
+        let stop = |fling: &mut Option<Fling>| {
+            if let Some(Fling { velocity, .. }) = fling {
+                if x {
+                    velocity.x = 0.0;
+                }
 
-            if y {
-                fling.velocity.y = 0.0;
-            }
+                if y {
+                    velocity.y = 0.0;
+                }
 
-            if fling.velocity == Vector::ZERO {
-                self.fling = None;
+                if *velocity == Vector::ZERO {
+                    *fling = None;
+                }
             }
+        };
+
+        stop(&mut self.fling);
+
+        if let Interaction::TouchPending { stopped, .. }
+        | Interaction::TouchScrolling { stopped, .. } = &mut self.interaction
+        {
+            stop(stopped);
         }
     }
 
@@ -3262,14 +3273,6 @@ impl State {
         if keeps_wheel {
             // A fling goes on along the axes the jump does not move
             let moved = self.position(bounds, content) - before.1;
-
-            // A flick forgets the fling it stopped
-            if moved != Vector::ZERO
-                && let Interaction::TouchPending { stopped, .. }
-                | Interaction::TouchScrolling { stopped, .. } = &mut self.interaction
-            {
-                *stopped = None;
-            }
 
             self.stop_fling_on(moved.x != 0.0, moved.y != 0.0);
             self.end_animation();

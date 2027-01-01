@@ -1539,7 +1539,14 @@ fn flicks_add_up_to_a_limit() {
 /// The velocity of the fling after a finger stops a fling, then, after
 /// `before` runs and `hold` passes, flicks by `delta` each frame.
 fn caught_and_flicked(hold: u64, delta: Vector, before: impl FnOnce(&mut Ui)) -> f32 {
-    let mut ui = Ui::new(list(200_000));
+    let mut ui = caught_and_flicked_in(list(200_000), hold, delta, before);
+    ui.fling_velocity()
+}
+
+/// The [`Ui`] of [`caught_and_flicked`] with the given view, right after the
+/// lift.
+fn caught_and_flicked_in(view: View, hold: u64, delta: Vector, before: impl FnOnce(&mut Ui)) -> Ui {
+    let mut ui = Ui::new(view);
     // Far from the edges, which would stop a fling
     ui.operate(scroll_to(100_000.0, Animation::Instant));
     ui.flick(START, FLICK);
@@ -1560,7 +1567,7 @@ fn caught_and_flicked(hold: u64, delta: Vector, before: impl FnOnce(&mut Ui)) ->
 
     ui.wait(8);
     ui.lift(position);
-    ui.fling_velocity()
+    ui
 }
 
 /// The velocity of a fling from a flick by `delta` each frame, alone.
@@ -1735,4 +1742,86 @@ fn a_jump_in_place_keeps_a_fling() {
     ui.operate(scroll_to(offset, Animation::Instant));
 
     assert!(!is_still(&mut ui));
+}
+
+impl Ui {
+    /// The translation of the list, from the last frame.
+    fn translation(&mut self) -> Vector {
+        struct Read(Vector);
+
+        impl Operation for Read {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&widget::Id>,
+                _bounds: Rectangle,
+                _content: Size,
+                translation: Vector,
+                _state: &mut dyn operation::Scrollable,
+            ) {
+                self.0 = translation;
+            }
+        }
+
+        let mut read = Read(Vector::ZERO);
+        self.raw.operate(&(), &mut read);
+        read.0
+    }
+}
+
+#[test]
+fn an_app_echoing_a_drag_keeps_the_carry() {
+    // The app scrolls to every offset it is told about, moving nothing
+    let echoing = boxed(
+        Scrollable::new(boxed(space().width(300).height(200_000)))
+            .id("list")
+            .width(300)
+            .height(300)
+            .on_scroll(|scroll: Scroll| {
+                Action::<Message>::ScrollTo(
+                    AbsoluteOffset {
+                        x: None,
+                        y: Some(scroll.viewport.absolute_offset().y),
+                    },
+                    Animation::Instant,
+                )
+            }),
+    );
+
+    let mut ui = caught_and_flicked_in(echoing, 0, FLICK, |_| {});
+    let _ = ui.frame(FRAME);
+    let before = ui.translation().y;
+    let _ = ui.frame(FRAME);
+    let velocity = (ui.translation().y - before) / (FRAME as f32 / 1000.0);
+
+    assert!(velocity > flicked(FLICK) * 1.5, "{velocity}");
+}
+
+/// A list that scrolls both ways.
+fn grid(width: u32, height: u32) -> View {
+    boxed(
+        scroll("list", space().width(width).height(height)).direction(Direction::Both {
+            vertical: Scrollbar::default(),
+            horizontal: Scrollbar::default(),
+        }),
+    )
+}
+
+#[test]
+fn a_jump_across_a_drag_keeps_the_carry() {
+    let mut ui = caught_and_flicked_in(grid(2_000, 200_000), 0, FLICK, |ui| {
+        ui.operate(operation::scrollable::scroll_to(
+            "list".into(),
+            AbsoluteOffset {
+                x: Some(500.0),
+                y: None,
+            },
+            Animation::Instant,
+        ));
+    });
+
+    assert!(ui.fling_velocity() > flicked(FLICK) * 1.5);
 }

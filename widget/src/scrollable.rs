@@ -1483,14 +1483,14 @@ struct Trail {
 }
 
 impl Trail {
-    fn start(&mut self, position: Point, now: Instant) {
+    fn start(&mut self, position: Point, time: Option<Instant>) {
         self.samples.clear();
-        self.samples.push_back((now, position));
+        self.samples.push_back((time.unwrap_or_else(now), position));
         self.origin = position;
         self.is_drag = false;
     }
 
-    fn push(&mut self, position: Point, now: Instant) {
+    fn push(&mut self, position: Point, time: Option<Instant>) {
         // Android repeats the position of a resting finger
         if self
             .samples
@@ -1500,30 +1500,33 @@ impl Trail {
             return;
         }
 
-        self.samples.push_back((now, position));
+        let at = time.unwrap_or_else(now);
+
+        self.samples.push_back((at, position));
         self.is_drag |= self.origin.distance(position) > touch::TAP_SLOP;
 
         // Keep one sample older than the window, for slow frames
         while self.samples.len() > 2
-            && now.saturating_duration_since(self.samples[1].0) > FLING_WINDOW
+            && at.saturating_duration_since(self.samples[1].0) > FLING_WINDOW
         {
             let _ = self.samples.pop_front();
         }
     }
 
-    /// The velocity of a finger lifted at `now`, in pixels per second.
-    fn velocity(&self, now: Instant) -> Vector {
+    /// The velocity of a finger lifted at `lifted`, in pixels per second.
+    fn velocity(&self, lifted: Instant) -> Vector {
         let mut samples = self.samples.iter().rev();
 
         let (Some(&(last, end)), Some(&previous)) = (samples.next(), samples.next()) else {
             return Vector::ZERO;
         };
 
-        // A long gap is a rest, unless slow frames hid a movement
+        // A long gap is a rest, unless slow frames hid a movement of samples
+        // stamped when handled
         let rested = last.saturating_duration_since(previous.0) > FLING_REST
             && previous.1.distance(end) <= touch::TAP_SLOP;
 
-        if !self.is_drag || rested || now.saturating_duration_since(last) > FLING_REST {
+        if !self.is_drag || rested || lifted.saturating_duration_since(last) > FLING_REST {
             return Vector::ZERO;
         }
 
@@ -1535,7 +1538,7 @@ impl Trail {
 
         let elapsed = last.saturating_duration_since(first);
 
-        // Events handled at once tell nothing about the velocity
+        // Samples stamped at once tell nothing about the velocity
         if elapsed < Duration::from_millis(1) {
             return Vector::ZERO;
         }
@@ -2600,16 +2603,18 @@ impl State {
         )
     }
 
-    /// Starts a fling with the velocity of the finger that was just lifted.
+    /// Starts a fling with the velocity of the finger that was just lifted,
+    /// at `lifted` if the system reports it.
     fn start_fling(
         &mut self,
         stopped: Option<Fling>,
         direction: Direction,
         bounds: Rectangle,
         content: Size,
+        lifted: Option<Instant>,
         now: Instant,
     ) {
-        let velocity = direction.align(-self.trail.velocity(now));
+        let velocity = direction.align(-self.trail.velocity(lifted.unwrap_or(now)));
 
         // Cover the time since the last move, up to a frame, so that the
         // first frame moves
@@ -3758,7 +3763,7 @@ impl State {
                     Some(index) if matches!(self.interaction, Interaction::None) => {
                         let (id, position) = self.other_fingers.remove(index);
 
-                        self.trail.start(position, now());
+                        self.trail.start(position, touch.time());
                         self.interaction = Interaction::TouchScrolling {
                             id,
                             position,
@@ -3794,10 +3799,10 @@ impl State {
         // The content must not see the press; the finger may still drag
         if stopped.is_some()
             && mouse_over_scrollbar.is_none()
-            && let Event::Touch(touch::Event::FingerPressed { id, .. }) = event
+            && let Event::Touch(touch::Event::FingerPressed { id, time, .. }) = event
             && let Some(origin) = cursor_over_scrollable
         {
-            self.trail.start(origin, now());
+            self.trail.start(origin, *time);
             self.interaction = Interaction::TouchPending {
                 id: *id,
                 origin,
@@ -3880,9 +3885,9 @@ impl State {
 
             if let Interaction::TouchScrolling { stopped, .. } = self.interaction
                 && self.other_fingers.is_empty()
-                && let Event::Touch(touch::Event::FingerLifted { .. }) = event
+                && let Event::Touch(touch::Event::FingerLifted { time, .. }) = event
             {
-                self.start_fling(stopped, direction, bounds, content, now());
+                self.start_fling(stopped, direction, bounds, content, *time, now());
                 update.request_redraw = self.fling.is_some();
             }
 
@@ -3893,11 +3898,11 @@ impl State {
         // A press captured by the content (e.g. a button) still scrolls once
         // the finger moves past the slop; the content then forgets the press
         match (event, self.interaction) {
-            (Event::Touch(touch::Event::FingerPressed { id, .. }), Interaction::None)
+            (Event::Touch(touch::Event::FingerPressed { id, time, .. }), Interaction::None)
                 if is_event_captured =>
             {
                 if let Some(origin) = cursor_over_scrollable {
-                    self.trail.start(origin, now());
+                    self.trail.start(origin, *time);
                     self.interaction = Interaction::TouchPending {
                         id: *id,
                         origin,
@@ -3908,7 +3913,7 @@ impl State {
                 return update;
             }
             (
-                Event::Touch(touch::Event::FingerMoved { id, .. }),
+                Event::Touch(touch::Event::FingerMoved { id, time, .. }),
                 Interaction::TouchPending {
                     id: pending,
                     origin,
@@ -3927,7 +3932,7 @@ impl State {
                     return update;
                 };
 
-                self.trail.push(position, now());
+                self.trail.push(position, *time);
 
                 // Only movement this scrollable can follow turns into a scroll;
                 // any other is left to an enclosing one
@@ -4059,7 +4064,7 @@ impl State {
                             return update;
                         }
 
-                        self.trail.start(position, now());
+                        self.trail.start(position, event.time());
                         self.interaction = Interaction::TouchScrolling {
                             id: *id,
                             position,
@@ -4088,7 +4093,7 @@ impl State {
                             return update;
                         }
 
-                        self.trail.push(cursor_position, now());
+                        self.trail.push(cursor_position, event.time());
 
                         let delta = Vector::new(
                             scroll_box_touched_at.x - cursor_position.x,

@@ -491,9 +491,25 @@ where
 
         if selection_changed || state.version != self.state.version {
             let value = state.editor.input.value();
+            let hovered = state
+                .filtered_options
+                .get(state.hovered_option())
+                .map(T::to_string);
 
             state.filter(&self.state.options, &value);
             state.version = self.state.version;
+
+            // Keep the hovered option where it moved, or hover the first
+            state.hovered_option = Some(
+                hovered
+                    .and_then(|hovered| {
+                        state
+                            .filtered_options
+                            .iter()
+                            .position(|option| option.to_string() == hovered)
+                    })
+                    .unwrap_or(0),
+            );
         }
     }
 

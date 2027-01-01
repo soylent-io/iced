@@ -206,3 +206,38 @@ fn blur_shows_the_selection() {
 
     assert!(simulator.find("banana").is_ok());
 }
+
+#[test]
+fn new_options_follow_the_hovered_option() {
+    let first = fruits();
+    let second = combo_box::State::new(vec![
+        "cherry".to_owned(),
+        "apple".to_owned(),
+        "apricot".to_owned(),
+    ]);
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(combo(&first));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let _ = simulator.tap_key(keyboard::key::Named::ArrowDown);
+
+    let mut simulator = simulator.rebuild(combo(&second));
+    let _ = simulator.tap_key(keyboard::key::Named::Enter);
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("apricot"));
+}
+
+#[test]
+fn new_options_without_the_hovered_option_hover_the_first() {
+    let first = fruits();
+    let second = combo_box::State::new(vec!["apple".to_owned(), "cherry".to_owned()]);
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(combo(&first));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let _ = simulator.tap_key(keyboard::key::Named::ArrowUp);
+
+    // "banana" is gone; its index would clamp to "cherry"
+    let mut simulator = simulator.rebuild(combo(&second));
+    let _ = simulator.tap_key(keyboard::key::Named::Enter);
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("apple"));
+}

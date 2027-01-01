@@ -97,8 +97,9 @@ fn undo_after_the_app_clears_the_value_does_not_panic() {
     let mut simulator = simulator.rebuild(field(""));
     let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
 
-    // The clear answered the last edit, so undo reverts both
-    assert_eq!(simulator.into_messages().last().as_deref(), Some("ab"));
+    // The clear answered the edits, so undo reverts them with it, to the
+    // last settled value
+    assert_eq!(simulator.into_messages().last().as_deref(), Some(""));
 }
 
 #[test]
@@ -117,6 +118,19 @@ fn undo_keeps_history_when_the_app_normalizes() {
 
     let _ = simulator.drain().count();
     simulator = simulator.rebuild(field("A"));
+
+    let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
+    assert_eq!(simulator.drain().last().as_deref(), Some(""));
+}
+
+#[test]
+fn undo_reverts_a_normalized_burst_at_once() {
+    let mut simulator = focused("");
+
+    // Both keys arrive before the app answers
+    let _ = simulator.typewrite("ab");
+    let _ = simulator.drain().count();
+    simulator = simulator.rebuild(field("AB"));
 
     let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
     assert_eq!(simulator.drain().last().as_deref(), Some(""));

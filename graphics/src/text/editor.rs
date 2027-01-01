@@ -566,8 +566,8 @@ impl editor::Editor for Editor {
             if let Some(change) = editor.finish_change()
                 && !change.items.is_empty()
             {
-                internal.history.push(change);
                 internal.revision += 1;
+                internal.history.push(change, internal.revision);
             }
         });
     }
@@ -789,7 +789,7 @@ impl editor::Editor for Editor {
         });
     }
 
-    fn amend(&mut self, new_text: &str) {
+    fn amend(&mut self, since: u64, new_text: &str) {
         let old_text = editor::Editor::text(self);
 
         // Replace only what differs, so the history keeps small changes
@@ -818,8 +818,8 @@ impl editor::Editor for Editor {
             if let Some(change) = editor.finish_change()
                 && !change.items.is_empty()
             {
-                internal.history.amend(change);
                 internal.revision += 1;
+                internal.history.amend(change, since, internal.revision);
             }
 
             restore_cursor(editor, cursor, &mut font_system.raw);
@@ -1051,12 +1051,17 @@ where
 }
 
 /// Returns the lengths of the longest common prefix and suffix of the texts,
-/// without overlap, at char boundaries and never splitting a CRLF.
+/// without overlap, at char boundaries and never inside a line ending.
 fn common_ends(old: &str, new: &str) -> (usize, usize) {
+    // Not inside a CRLF or LFCR line ending
     let is_cut = |text: &str, i: usize| {
+        let bytes = text.as_bytes();
+
         text.is_char_boundary(i)
-            && !(text.as_bytes().get(i.wrapping_sub(1)) == Some(&b'\r')
-                && text.as_bytes().get(i) == Some(&b'\n'))
+            && !matches!(
+                (bytes.get(i.wrapping_sub(1)), bytes.get(i)),
+                (Some(b'\r'), Some(b'\n')) | (Some(b'\n'), Some(b'\r'))
+            )
     };
 
     let mut prefix = old
@@ -1096,7 +1101,8 @@ fn cursor_at(buffer: &cosmic_text::Buffer, mut offset: usize) -> cosmic_text::Cu
             return cosmic_text::Cursor::new(i, offset);
         }
 
-        offset -= len + line.ending().as_str().len().max(1);
+        // An offset inside a line ending counts as its end
+        offset = offset.saturating_sub(len + line.ending().as_str().len().max(1));
     }
 
     let last = buffer.lines.len().saturating_sub(1);
@@ -1163,7 +1169,8 @@ fn shape_until_cursor(
 
 #[derive(Default)]
 struct History {
-    changes: Vec<cosmic_text::Change>,
+    /// Each change with the revision it led to
+    changes: Vec<(u64, cosmic_text::Change)>,
     current: usize,
 }
 
@@ -1178,7 +1185,7 @@ impl History {
         }
 
         self.current = self.current.saturating_sub(1);
-        self.changes.get(self.current)
+        self.changes.get(self.current).map(|(_, change)| change)
     }
 
     fn redo(&mut self) -> Option<&cosmic_text::Change> {
@@ -1186,26 +1193,38 @@ impl History {
             return None;
         }
 
-        let change = self.changes.get(self.current);
+        let change = self.changes.get(self.current).map(|(_, change)| change);
         self.current += 1;
         change
     }
 
-    fn push(&mut self, change: cosmic_text::Change) {
+    fn push(&mut self, change: cosmic_text::Change, revision: u64) {
         self.changes.truncate(self.current);
-        self.changes.push(change);
-        self.current += 1;
+        self.changes.push((revision, change));
+        self.current = self.changes.len();
     }
 
-    /// Folds the change into the last change, if nothing is undone, so they
-    /// are undone together.
-    fn amend(&mut self, change: cosmic_text::Change) {
-        let is_at_end = self.current == self.changes.len();
+    /// Folds the changes after revision `since` and the given change into
+    /// one, so they are undone together. Undone changes are dropped.
+    fn amend(&mut self, mut change: cosmic_text::Change, since: u64, revision: u64) {
+        self.changes.truncate(self.current);
 
-        match self.changes.last_mut() {
-            Some(last) if is_at_end => last.items.extend(change.items),
-            _ => self.push(change),
-        }
+        let start = self
+            .changes
+            .iter()
+            .rposition(|(revision, _)| *revision <= since)
+            .map_or(0, |i| i + 1);
+
+        let mut items: Vec<_> = self
+            .changes
+            .drain(start..)
+            .flat_map(|(_, change)| change.items)
+            .collect();
+
+        items.append(&mut change.items);
+        change.items = items;
+
+        self.push(change, revision);
     }
 }
 
@@ -1220,5 +1239,6 @@ mod tests {
         assert_eq!(common_ends("aa", "aaa"), (2, 0));
         assert_eq!(common_ends("é", "è"), (0, 0));
         assert_eq!(common_ends("a\r\nb", "a\rb"), (1, 1));
+        assert_eq!(common_ends("a\n\rb", "a\nX"), (1, 0));
     }
 }

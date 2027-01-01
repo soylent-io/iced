@@ -87,11 +87,16 @@ pub trait Editor: Sized + Default {
     fn overwrite(&mut self, new_text: &str);
 
     /// Overwrites the current contents of the [`Editor`], folding the
-    /// replacement into its last change, so undoing that change undoes both.
+    /// replacement and the changes after the given [`revision`] into one
+    /// change, so undoing it restores the text of that revision.
     ///
-    /// Use it when the text of an edit is replaced in response to it,
+    /// Use it when the text of some edits is replaced in response to them,
     /// like when normalizing input.
-    fn amend(&mut self, new_text: &str) {
+    ///
+    /// [`revision`]: Self::revision
+    fn amend(&mut self, since: u64, new_text: &str) {
+        let _ = since;
+
         self.overwrite(new_text);
     }
 

@@ -315,6 +315,8 @@ where
                 }
 
                 state.value = self.value.clone().into_owned();
+            } else if is_answer {
+                state.input.settle();
             }
         }
 

@@ -25,6 +25,8 @@ pub struct Input<R: text::Renderer> {
     placeholder: paragraph::Plain<R::Paragraph>,
     padding: Padding,
     multiline: Option<Wrapping>,
+    /// The revisions of the editors when the value was last settled
+    settled: (u64, u64),
 }
 
 pub struct Layout<'a> {
@@ -49,6 +51,7 @@ impl<R: text::Renderer> Input<R> {
             placeholder: paragraph::Plain::default(),
             padding: Padding::default(),
             multiline: None,
+            settled: (0, 0),
         }
     }
 
@@ -65,21 +68,37 @@ impl<R: text::Renderer> Input<R> {
     }
 
     pub fn overwrite(&mut self, value: &str) {
-        self.replace(value, R::Editor::overwrite);
+        self.editor.overwrite(value);
+
+        if let Some(secure) = &mut self.secure {
+            secure.overwrite(&protect(value, self.multiline.is_some()));
+        }
+
+        self.settle();
     }
 
     /// Overwrites the value like [`Self::overwrite`], but keeps the undo
-    /// history, folding the replacement into the last edit.
+    /// history, folding the replacement and the edits since the value was
+    /// last settled into one undo step.
     pub fn amend(&mut self, value: &str) {
-        self.replace(value, R::Editor::amend);
-    }
+        let (since, secure_since) = self.settled;
 
-    fn replace(&mut self, value: &str, replace: fn(&mut R::Editor, &str)) {
-        replace(&mut self.editor, value);
+        self.editor.amend(since, value);
 
         if let Some(secure) = &mut self.secure {
-            replace(secure, &protect(value, self.multiline.is_some()));
+            secure.amend(secure_since, &protect(value, self.multiline.is_some()));
         }
+
+        self.settle();
+    }
+
+    /// Marks the current value as settled, like when the app accepts it, so
+    /// a later [`Self::amend`] leaves the edits before it alone.
+    pub fn settle(&mut self) {
+        self.settled = (
+            self.editor.revision(),
+            self.secure.as_ref().map_or(0, Editor::revision),
+        );
     }
 
     pub fn layout(&mut self, renderer: &R, limits: &layout::Limits, layout: Layout<'_>) -> Size {
@@ -102,6 +121,7 @@ impl<R: text::Renderer> Input<R> {
                 let secured = protect(&value, layout.multiline.is_some());
 
                 self.secure = Some(text::Editor::with_text(&secured));
+                self.settled.1 = 0;
             }
         } else {
             self.secure = None;

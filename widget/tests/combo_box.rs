@@ -1,11 +1,11 @@
 //! Text and option handling of `combo_box`.
-use iced_test::{Simulator, selector};
+use iced_test::{Simulator, selector, simulator};
 use iced_widget::Renderer;
 use iced_widget::combo_box::{self, ComboBox};
 use iced_widget::core::time::Instant;
 use iced_widget::core::widget::Id;
 use iced_widget::core::widget::operation::focusable;
-use iced_widget::core::{Event, Theme, keyboard, window};
+use iced_widget::core::{Event, Theme, keyboard, mouse, window};
 
 const ID: &str = "combo";
 
@@ -132,4 +132,37 @@ fn focus_operation_resets_and_opens() {
 
     assert!(messages.iter().any(|message| message == "opened"));
     assert!(messages.iter().any(|message| message == "apple"));
+}
+
+#[test]
+fn enter_closes() {
+    let state = fruits();
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> =
+        Simulator::new(combo_on(&state, "banana"));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let _ = simulator.simulate([simulator::press_key(keyboard::key::Named::Enter, None)]);
+
+    let messages: Vec<_> = simulator.into_messages().collect();
+
+    assert_eq!(messages, ["opened", "apple", "closed"]);
+}
+
+#[test]
+fn menu_pick_closes() {
+    let state = fruits();
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> =
+        Simulator::new(combo_on(&state, "banana"));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+
+    let option = simulator.find("apricot").expect("Find option");
+    simulator.point_at(option.visible_bounds().expect("Visible").center());
+    let _ = simulator.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+
+    let messages: Vec<_> = simulator.into_messages().collect();
+
+    assert_eq!(messages, ["opened", "apricot", "closed"]);
 }

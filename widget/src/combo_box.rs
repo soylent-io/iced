@@ -70,6 +70,7 @@ use crate::overlay::menu::{self, Menu};
 use crate::text::LineHeight;
 use crate::text_input;
 
+use std::cell::Cell;
 use std::fmt::Display;
 use std::sync::atomic::{self, AtomicU64};
 
@@ -378,7 +379,7 @@ struct Internal<T, R: text::Renderer> {
     version: u64,
     /// The focus as `update` last saw it, so a change made by an
     /// operation is handled too.
-    is_focused: bool,
+    is_focused: Cell<bool>,
 }
 
 impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
@@ -470,7 +471,7 @@ where
             option_matchers: Vec::new(),
             hovered_option: Some(0),
             version: 0,
-            is_focused: false,
+            is_focused: Cell::new(false),
         })
     }
 
@@ -504,7 +505,7 @@ where
     ) {
         let internal = tree.state.downcast_mut::<Internal<T, Renderer>>();
 
-        let was_focused = internal.is_focused;
+        let was_focused = internal.is_focused.get();
 
         let edit = internal.editor.input.update::<Message>(
             event,
@@ -525,13 +526,16 @@ where
             internal.hover_first(self.on_option_hovered.as_deref(), shell);
         }
 
-        let is_focused = internal.editor.input.is_focused();
-
-        if is_focused {
+        if internal.editor.input.is_focused() {
             if !was_focused {
                 internal.editor.input.overwrite("");
                 internal.filtered_options = self.state.options.clone();
                 internal.hover_first(self.on_option_hovered.as_deref(), shell);
+                internal.is_focused.set(true);
+
+                if let Some(on_open) = self.on_open.take() {
+                    shell.publish(on_open);
+                }
             }
 
             if let Event::Keyboard(keyboard::Event::KeyPressed {
@@ -607,14 +611,11 @@ where
             }
         }
 
-        if was_focused != is_focused {
-            internal.is_focused = is_focused;
+        // Checked after the keys, since Enter unfocuses
+        if internal.is_focused.get() && !internal.editor.input.is_focused() {
+            internal.is_focused.set(false);
 
-            if is_focused {
-                if let Some(on_open) = self.on_open.take() {
-                    shell.publish(on_open);
-                }
-            } else if let Some(on_close) = self.on_close.take() {
+            if let Some(on_close) = self.on_close.take() {
                 internal.editor.input.overwrite(&self.selection);
                 shell.publish(on_close);
             }
@@ -721,6 +722,8 @@ where
                 let bounds = layout.bounds();
                 let position = layout.position() + translation;
 
+                let is_focused = &internal.is_focused;
+
                 let mut menu = Menu::new(
                     &mut internal.menu,
                     &internal.filtered_options,
@@ -730,6 +733,7 @@ where
                         internal.editor.selection = None;
                         internal.editor.input.overwrite("");
                         internal.editor.input.unfocus();
+                        is_focused.set(false);
 
                         (self.on_selected)(selection)
                     },
@@ -750,7 +754,11 @@ where
                     menu = menu.text_size(size);
                 }
 
-                vec![menu.overlay(renderer, position, window, bounds.height)]
+                vec![overlay::Element::new(Box::new(Picking {
+                    menu: menu.overlay(renderer, position, window, bounds.height),
+                    is_focused,
+                    on_close: self.on_close.clone(),
+                }))]
             }
         } else {
             Vec::new()
@@ -770,6 +778,67 @@ where
 
         operation.focusable(self.id.as_ref(), bounds, &mut state.editor.input);
         operation.text_input(self.id.as_ref(), bounds, &mut state.editor.input);
+    }
+}
+
+/// The menu of a [`ComboBox`], which sends `on_close` after a pick.
+struct Picking<'a, Message, Theme, Renderer> {
+    menu: overlay::Element<'a, Message, Theme, Renderer>,
+    is_focused: &'a Cell<bool>,
+    on_close: Option<Message>,
+}
+
+impl<Message, Theme, Renderer> overlay::Overlay<Message, Theme, Renderer>
+    for Picking<'_, Message, Theme, Renderer>
+{
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        cursor: mouse::Cursor,
+    ) {
+        self.menu.as_overlay().draw(renderer, theme, style, cursor);
+    }
+
+    fn operate(&mut self, renderer: &Renderer, operation: &mut dyn widget::Operation) {
+        self.menu.as_overlay_mut().operate(renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let was_focused = self.is_focused.get();
+
+        self.menu
+            .as_overlay_mut()
+            .update(event, cursor, renderer, shell);
+
+        if was_focused
+            && !self.is_focused.get()
+            && let Some(on_close) = self.on_close.take()
+        {
+            shell.publish(on_close);
+        }
+    }
+
+    fn mouse_interaction(&self, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        self.menu.as_overlay().mouse_interaction(cursor, renderer)
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        renderer: &Renderer,
+    ) -> Vec<overlay::Element<'a, Message, Theme, Renderer>> {
+        self.menu.as_overlay_mut().overlay(renderer)
+    }
+
+    fn index(&self) -> f32 {
+        self.menu.as_overlay().index()
     }
 }
 

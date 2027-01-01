@@ -31,6 +31,7 @@ where
     to_string: &'a dyn Fn(&T) -> String,
     on_selected: Box<dyn FnMut(T) -> Message + 'a>,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
+    on_close: Option<Message>,
     width: f32,
     height: Length,
     padding: Padding,
@@ -67,6 +68,7 @@ where
             to_string,
             on_selected: Box::new(on_selected),
             on_option_hovered,
+            on_close: None,
             width: 0.0,
             height: Length::Shrink,
             padding: Padding::ZERO,
@@ -77,6 +79,13 @@ where
             font: None,
             class,
         }
+    }
+
+    /// Sets the message produced after an option is selected, as the
+    /// [`Menu`] closes.
+    pub fn on_close(mut self, message: Message) -> Self {
+        self.on_close = Some(message);
+        self
     }
 
     /// Sets the width of the [`Menu`].
@@ -216,6 +225,7 @@ where
             to_string,
             on_selected,
             on_option_hovered,
+            on_close,
             padding,
             font,
             text_size,
@@ -242,6 +252,7 @@ where
             to_string,
             on_selected,
             on_option_hovered,
+            on_close,
             font,
             text_size,
             line_height,
@@ -438,6 +449,7 @@ where
     to_string: &'a dyn Fn(&T) -> String,
     on_selected: Box<dyn FnMut(T) -> Message + 'a>,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
+    on_close: Option<Message>,
     padding: Padding,
     text_size: Option<Pixels>,
     line_height: Option<text::LineHeight>,
@@ -462,6 +474,17 @@ where
         let line_height = self.line_height.unwrap_or_else(|| renderer.line_height());
 
         f32::from(line_height.to_absolute(text_size)) + self.padding.y()
+    }
+
+    fn select(&mut self, option: &T, shell: &mut Shell<'_, Message>)
+    where
+        T: Clone,
+    {
+        shell.publish((self.on_selected)(option.clone()));
+
+        if let Some(on_close) = self.on_close.take() {
+            shell.publish(on_close);
+        }
     }
 
     /// Hovers the option under a pointer, which is in view already.
@@ -500,23 +523,12 @@ where
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
-        use std::f32;
+        let intrinsic = Size::new(
+            0.0,
+            self.option_height(renderer) * self.options.len() as f32,
+        );
 
-        let text_size = self.text_size.unwrap_or_else(|| renderer.text_size());
-        let line_height = self.line_height.unwrap_or_else(|| renderer.line_height());
-
-        let text_line_height = line_height.to_absolute(text_size);
-
-        let size = {
-            let intrinsic = Size::new(
-                0.0,
-                (f32::from(text_line_height) + self.padding.y()) * self.options.len() as f32,
-            );
-
-            limits.resolve(Length::Fill, Length::Fit, intrinsic)
-        };
-
-        tree.size = size;
+        tree.size = limits.resolve(Length::Fill, Length::Fit, intrinsic);
     }
 
     fn update(
@@ -544,7 +556,7 @@ where
                     self.hover(option_index);
 
                     if let Some(option) = self.options.get(option_index) {
-                        shell.publish((self.on_selected)(option.clone()));
+                        self.select(option, shell);
                         shell.capture_event();
                     }
                 }
@@ -593,7 +605,7 @@ where
                 if state.tap.update(event, cursor, option_bounds, shell)
                     && let Some(option) = state.pressed.and_then(|index| self.options.get(index))
                 {
-                    shell.publish((self.on_selected)(option.clone()));
+                    self.select(option, shell);
                 }
             }
             _ => {}
@@ -686,7 +698,7 @@ where
 
         let text_size = self.text_size.unwrap_or_else(|| renderer.text_size());
         let line_height = self.line_height.unwrap_or_else(|| renderer.line_height());
-        let option_height = f32::from(line_height.to_absolute(text_size)) + self.padding.y();
+        let option_height = self.option_height(renderer);
 
         let offset = viewport.y - bounds.y;
         let start = (offset / option_height) as usize;

@@ -15,8 +15,17 @@ fn combo<'a>(state: &'a combo_box::State<String>) -> ComboBox<'a, String, String
         .on_input(|value| value)
 }
 
-/// A [`combo`] with a selection that reports opening and closing.
-fn combo_on<'a>(
+/// A combo box with a selection that reports opening and closing.
+fn reporting<'a>(
+    state: &'a combo_box::State<String>,
+    selection: &str,
+) -> ComboBox<'a, String, String, Theme> {
+    selected(state, selection)
+        .on_open("opened".to_owned())
+        .on_close("closed".to_owned())
+}
+
+fn selected<'a>(
     state: &'a combo_box::State<String>,
     selection: &str,
 ) -> ComboBox<'a, String, String, Theme> {
@@ -27,9 +36,6 @@ fn combo_on<'a>(
         |option| option,
     )
     .id(ID)
-    .on_input(|value| value)
-    .on_open("opened".to_owned())
-    .on_close("closed".to_owned())
 }
 
 fn fruits() -> combo_box::State<String> {
@@ -41,7 +47,17 @@ fn fruits() -> combo_box::State<String> {
     )
 }
 
-fn redraw(simulator: &mut Simulator<'_, String, Theme, Renderer>) {
+type Sim<'a> = Simulator<'a, String, Theme, Renderer>;
+
+/// Simulates the combo box, clicked open.
+fn opened(combo: ComboBox<'_, String, String, Theme>) -> Sim<'_> {
+    let mut simulator = Simulator::new(combo);
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+
+    simulator
+}
+
+fn redraw(simulator: &mut Sim<'_>) {
     let _ = simulator.simulate([Event::Window(
         window::Event::RedrawRequested(Instant::now()),
     )]);
@@ -110,56 +126,53 @@ fn new_options_keep_the_hovered_option() {
 fn unfocus_operation_resets_and_closes() {
     let state = fruits();
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(combo_on(&state, "banana"));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(reporting(&state, "banana"));
     let _ = simulator.typewrite("ap");
 
     simulator.operate(&mut focusable::unfocus());
     redraw(&mut simulator);
 
     assert!(simulator.find("banana").is_ok());
-    assert!(simulator.into_messages().any(|message| message == "closed"));
+    assert_eq!(
+        simulator.into_messages().collect::<Vec<_>>(),
+        ["opened", "closed"]
+    );
 }
 
 #[test]
 fn focus_operation_resets_and_opens() {
     let state = fruits();
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(combo_on(&state, "banana"));
+    let mut simulator: Sim<'_> = Simulator::new(reporting(&state, "banana"));
 
-    // The selection filters the options down to "banana" until focused
+    // Enter picks the first option only after the focus-gain reset
     simulator.operate(&mut focusable::focus(Id::new(ID)));
     let _ = simulator.tap_key(keyboard::key::Named::Enter);
 
-    let messages: Vec<_> = simulator.into_messages().collect();
-
-    assert!(messages.iter().any(|message| message == "opened"));
-    assert!(messages.iter().any(|message| message == "apple"));
+    assert_eq!(
+        simulator.into_messages().collect::<Vec<_>>(),
+        ["opened", "apple", "closed"]
+    );
 }
 
 #[test]
 fn enter_closes() {
     let state = fruits();
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(combo_on(&state, "banana"));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(reporting(&state, "banana"));
     let _ = simulator.simulate([simulator::press_key(keyboard::key::Named::Enter, None)]);
 
-    let messages: Vec<_> = simulator.into_messages().collect();
-
-    assert_eq!(messages, ["opened", "apple", "closed"]);
+    assert_eq!(
+        simulator.into_messages().collect::<Vec<_>>(),
+        ["opened", "apple", "closed"]
+    );
 }
 
 #[test]
 fn menu_pick_closes() {
     let state = fruits();
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(combo_on(&state, "banana"));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(reporting(&state, "banana"));
 
     let option = simulator.find("apricot").expect("Find option");
     simulator.point_at(option.visible_bounds().expect("Visible").center());
@@ -167,38 +180,30 @@ fn menu_pick_closes() {
         mouse::Button::Left,
     ))]);
 
-    let messages: Vec<_> = simulator.into_messages().collect();
-
-    assert_eq!(messages, ["opened", "apricot", "closed"]);
+    assert_eq!(
+        simulator.into_messages().collect::<Vec<_>>(),
+        ["opened", "apricot", "closed"]
+    );
 }
 
 #[test]
 fn new_selection_keeps_typed_text() {
     let state = fruits();
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(combo_on(&state, "banana"));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(selected(&state, "banana"));
     let _ = simulator.typewrite("ap");
 
-    let mut simulator = simulator.rebuild(combo_on(&state, "apricot"));
+    let mut simulator = simulator.rebuild(selected(&state, "apricot"));
     redraw(&mut simulator);
 
     assert!(simulator.find("ap").is_ok());
 }
 
 #[test]
-fn blur_shows_the_selection() {
+fn blur_without_on_close_shows_the_selection() {
     let state = fruits();
-    let combo = |state| {
-        ComboBox::new(state, "placeholder", Some(&"banana".to_owned()), |option| {
-            option
-        })
-        .id(ID)
-    };
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(combo(&state));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(selected(&state, "banana"));
     let _ = simulator.typewrite("ap");
 
     simulator.operate(&mut focusable::unfocus());
@@ -216,8 +221,7 @@ fn new_options_follow_the_hovered_option() {
         "apricot".to_owned(),
     ]);
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(combo(&first));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(combo(&first));
     let _ = simulator.tap_key(keyboard::key::Named::ArrowDown);
 
     let mut simulator = simulator.rebuild(combo(&second));
@@ -231,8 +235,7 @@ fn new_options_without_the_hovered_option_hover_the_first() {
     let first = fruits();
     let second = combo_box::State::new(vec!["apple".to_owned(), "cherry".to_owned()]);
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(combo(&first));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let mut simulator = opened(combo(&first));
     let _ = simulator.tap_key(keyboard::key::Named::ArrowUp);
 
     // "banana" is gone; its index would clamp to "cherry"
@@ -244,18 +247,9 @@ fn new_options_without_the_hovered_option_hover_the_first() {
 
 #[test]
 fn keys_keep_the_hovered_option_in_view() {
-    let state = combo_box::State::new((0..20).map(|i| format!("option {i}")).collect());
+    use keyboard::key::Named;
 
-    let mut simulator: Simulator<'_, String, Theme, Renderer> =
-        Simulator::new(combo(&state).menu_height(100));
-    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
-
-    fn press(
-        simulator: &mut Simulator<'_, String, Theme, Renderer>,
-        key: keyboard::key::Named,
-        shown: &str,
-        hidden: &str,
-    ) {
+    fn press(simulator: &mut Sim<'_>, key: Named, shown: &str, hidden: &str) {
         let _ = simulator.tap_key(key);
         redraw(simulator);
 
@@ -263,28 +257,16 @@ fn keys_keep_the_hovered_option_in_view() {
         assert!(simulator.find(hidden).is_err(), "{hidden} is hidden");
     }
 
+    let state = combo_box::State::new((0..20).map(|i| format!("option {i}")).collect());
+    let mut simulator = opened(combo(&state).menu_height(100));
+
     // Up wraps to the last option, down back to the first
-    press(
-        &mut simulator,
-        keyboard::key::Named::ArrowUp,
-        "option 19",
-        "option 0",
-    );
-    press(
-        &mut simulator,
-        keyboard::key::Named::ArrowDown,
-        "option 0",
-        "option 19",
-    );
+    press(&mut simulator, Named::ArrowUp, "option 19", "option 0");
+    press(&mut simulator, Named::ArrowDown, "option 0", "option 19");
 
     for _ in 0..9 {
-        let _ = simulator.tap_key(keyboard::key::Named::Tab);
+        let _ = simulator.tap_key(Named::Tab);
     }
 
-    press(
-        &mut simulator,
-        keyboard::key::Named::Tab,
-        "option 10",
-        "option 0",
-    );
+    press(&mut simulator, Named::Tab, "option 10", "option 0");
 }

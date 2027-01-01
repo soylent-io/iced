@@ -1928,3 +1928,61 @@ fn a_notch_that_changes_nothing_during_a_smooth_snap_reaches_the_outer_list() {
 
     assert!(reports_the_wheel(&ui), "{:?}", ui.scrolls("list"));
 }
+
+#[test]
+fn a_jump_at_the_end_of_a_notch_keeps_a_carried_snap() {
+    let mut ui = Ui::new(grid(1_000, 20_000));
+    ui.wheel(-1.0);
+    assert!(ui.frame(FRAME));
+
+    // Carried by the notch
+    ui.operate(to_right_end());
+
+    loop {
+        assert!(ui.frame(FRAME), "no frame with less than half a pixel left");
+
+        if NOTCH - ui.offset() < 0.5 {
+            break;
+        }
+    }
+
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    let mut ui = ui.rebuild(grid(2_000, 20_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list").x, 1_700.0);
+}
+
+#[test]
+fn a_jump_across_a_nearly_done_notch_keeps_a_carried_snap() {
+    let mut ui = notched_up_at_the_end();
+    let mut ui = ui.rebuild(grid(1_000, 20_000));
+
+    // Deep in the notch's ease-out, the app snaps to the end
+    loop {
+        assert!(ui.frame(FRAME), "no frame with less than half a pixel left");
+
+        if NOTCH - (END - ui.offset()) < 0.5 {
+            break;
+        }
+    }
+    ui.operate(to_end());
+
+    // Then it jumps across
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: Some(100.0),
+            y: None,
+        },
+        Animation::Instant,
+    ));
+    let _ = ui.settle(FRAME);
+
+    let mut ui = ui.rebuild(grid(1_000, 21_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list"), Vector::new(100.0, END + 1000.0));
+}

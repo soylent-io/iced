@@ -604,6 +604,39 @@ impl editor::Editor for Editor {
         bounds * (1.0 / internal.hint_factor)
     }
 
+    fn fits(&self) -> bool {
+        let internal = self.internal();
+        let buffer = buffer_from_editor(&internal.editor);
+
+        let scroll = buffer.scroll();
+
+        if scroll.line != 0 || scroll.vertical != 0.0 {
+            return false;
+        }
+
+        let bottom = buffer.size().1.unwrap_or(f32::INFINITY);
+        let line_height = buffer.metrics().line_height;
+        let mut height = 0.0;
+
+        for line in &buffer.lines {
+            // Lines below the bounds may not be laid out yet
+            let Some(layout) = line.layout_opt() else {
+                return false;
+            };
+
+            height += layout
+                .iter()
+                .map(|line| line.line_height(line_height))
+                .sum::<f32>();
+
+            if height > bottom {
+                return false;
+            }
+        }
+
+        true
+    }
+
     fn hint_factor(&self) -> Option<f32> {
         let internal = self.internal();
 

@@ -59,6 +59,10 @@ pub trait Editor: Sized + Default {
     /// the [`Editor`].
     fn min_bounds(&self) -> Size;
 
+    /// Returns whether all of the contents of the [`Editor`] are visible
+    /// within its bounds, with nothing to scroll.
+    fn fits(&self) -> bool;
+
     /// Returns the hint factor of the [`Editor`].
     fn hint_factor(&self) -> Option<f32>;
 
@@ -440,7 +444,8 @@ impl State {
                 mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
                     let bounds = editor.bounds();
 
-                    if bounds.height >= i32::MAX as f32 {
+                    // Let an enclosing scrollable take the wheel
+                    if bounds.height >= i32::MAX as f32 || editor.fits() {
                         return None;
                     }
 

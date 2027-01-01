@@ -1659,6 +1659,7 @@ fn a_jump_that_moves_nothing_stops_a_smooth_scroll() {
     let mut ui = Ui::new(list(200_000));
     ui.operate(scroll_to(100_000.0, Animation::Smooth));
     let _ = ui.frame(FRAME);
+    let stopped = ui.offset();
 
     ui.operate(operation::scrollable::scroll_to(
         "list".into(),
@@ -1667,4 +1668,21 @@ fn a_jump_that_moves_nothing_stops_a_smooth_scroll() {
     ));
 
     assert!(is_still(&mut ui));
+    assert_eq!(ui.offset(), stopped);
+    assert!(stopped < 100_000.0);
+}
+
+#[test]
+fn a_jump_that_moves_nothing_keeps_a_notch() {
+    let mut ui = notched();
+    let before = ui.offset();
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset { x: None, y: None },
+        Animation::Instant,
+    ));
+
+    assert!(!is_still(&mut ui));
+    assert!(ui.offset() > before);
 }

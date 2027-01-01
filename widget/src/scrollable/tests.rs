@@ -2292,3 +2292,46 @@ fn snaps_on_both_axes_follow_both_ends() {
 
     assert_eq!(ui.offset_of("list"), Vector::new(1_700.0, 2_700.0));
 }
+
+#[test]
+fn other_finger_tapping_a_button_does_not_press_it() {
+    let mut ui = Ui::new(buttons());
+    let position = ui.drag(START, FLICK, 4);
+
+    ui.finger(2, press, Point::new(10.0, 10.0));
+    ui.finger(2, lifted, Point::new(10.0, 10.0));
+    assert_eq!(ui.presses(), 0);
+
+    // The first finger still scrolls
+    ui.touch(moved, position + FLICK);
+    let _ = ui.frame(0);
+    assert_eq!(ui.offset(), 100.0);
+}
+
+#[test]
+fn other_finger_does_not_scroll_an_outer_list() {
+    let mut ui = Ui::new(scroll(
+        "list",
+        column![
+            scroll("inner", space().width(300).height(20_000)).height(150),
+            space().width(300).height(20_000),
+        ],
+    ));
+    let inside = Point::new(150.0, 100.0);
+    let position = ui.drag(inside, Vector::new(0.0, -10.0), 4);
+
+    // Another finger lands on the inner list, then the first one lifts
+    let other = Point::new(50.0, 100.0);
+    ui.finger(2, press, other);
+    ui.lift(position);
+
+    for step in 1..=4 {
+        ui.wait(FRAME);
+        ui.finger(2, moved, other + Vector::new(0.0, -20.0 * step as f32));
+        let _ = ui.frame(0);
+    }
+
+    // It takes the inner scroll over
+    assert_eq!(ui.offset(), 0.0);
+    assert_eq!(ui.offset_of("inner").y, 120.0);
+}

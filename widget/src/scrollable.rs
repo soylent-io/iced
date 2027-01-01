@@ -1282,6 +1282,9 @@ struct State {
     last_frame: Option<Instant>,
     trail: Trail,
     fling: Option<Fling>,
+    /// The fingers that landed while another one scrolled, where they are;
+    /// they belong to the scroll until they lift.
+    other_fingers: Vec<(touch::Finger, Point)>,
     last_translation: Vector,
     interaction: Interaction,
     keyboard_modifiers: keyboard::Modifiers,
@@ -1776,6 +1779,7 @@ impl Default for State {
             last_frame: None,
             trail: Trail::default(),
             fling: None,
+            other_fingers: Vec::new(),
             last_translation: Vector::ZERO,
             interaction: Interaction::None,
             keyboard_modifiers: keyboard::Modifiers::default(),
@@ -3747,6 +3751,57 @@ impl State {
             }
         }
 
+        // A finger that lands while another scrolls is neither the content's
+        // nor an enclosing scrollable's, until it lifts
+        if let Event::Touch(touch) = event {
+            let other = |id| {
+                self.other_fingers
+                    .iter()
+                    .position(|(other, _)| *other == id)
+            };
+
+            let is_other = match *touch {
+                touch::Event::FingerPressed { id, .. } => {
+                    // A finger that lifted unseen
+                    if let Some(index) = other(id) {
+                        let _ = self.other_fingers.remove(index);
+                    }
+
+                    match (self.interaction, cursor_over_scrollable) {
+                        (Interaction::TouchScrolling { id: scrolling, .. }, Some(position))
+                            if scrolling != id =>
+                        {
+                            self.other_fingers.push((id, position));
+                            true
+                        }
+                        _ => false,
+                    }
+                }
+                touch::Event::FingerMoved { id, .. } => {
+                    let index = other(id);
+
+                    if let Some(index) = index
+                        && let Some(position) = cursor.observe().position()
+                    {
+                        self.other_fingers[index].1 = position;
+                    }
+
+                    index.is_some()
+                }
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                    other(id)
+                        .map(|index| self.other_fingers.remove(index))
+                        .is_some()
+                }
+            };
+
+            if is_other {
+                interact.capture = true;
+                interact.stop = true;
+                return interact;
+            }
+        }
+
         // The content must not see the press; the finger may still drag
         if stopped.is_some()
             && mouse_over_scrollbar.is_none()
@@ -3834,11 +3889,24 @@ impl State {
                 return update;
             }
 
-            if let Event::Touch(touch::Event::FingerLifted { .. }) = event
-                && let Interaction::TouchScrolling { stopped, .. } = self.interaction
-            {
-                self.start_fling(stopped, direction, bounds, content, now());
-                update.request_redraw = self.fling.is_some();
+            if let Interaction::TouchScrolling { stopped, .. } = self.interaction {
+                // Another finger takes the scroll over
+                if let Some((id, position)) = self.other_fingers.pop() {
+                    self.trail.start(position, now());
+                    self.interaction = Interaction::TouchScrolling {
+                        id,
+                        position,
+                        origin: None,
+                        stopped,
+                    };
+
+                    return update;
+                }
+
+                if let Event::Touch(touch::Event::FingerLifted { .. }) = event {
+                    self.start_fling(stopped, direction, bounds, content, now());
+                    update.request_redraw = self.fling.is_some();
+                }
             }
 
             self.interaction = Interaction::None;

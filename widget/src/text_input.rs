@@ -298,14 +298,24 @@ where
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
         let state = tree.state.downcast_mut::<State<Renderer>>();
 
-        if state.value != self.value
-            && state
-                .transaction
-                .as_ref()
-                .is_none_or(shell::Tracking::is_processed)
+        if state
+            .transaction
+            .as_ref()
+            .is_none_or(shell::Tracking::is_processed)
         {
-            state.input.overwrite(self.value.as_ref());
-            state.value = self.value.clone().into_owned();
+            // A value changed in answer to an edit amends it, so undo works
+            // in apps that normalize their input
+            let is_answer = state.transaction.take().is_some();
+
+            if state.value != self.value {
+                if is_answer {
+                    state.input.amend(self.value.as_ref());
+                } else {
+                    state.input.overwrite(self.value.as_ref());
+                }
+
+                state.value = self.value.clone().into_owned();
+            }
         }
 
         tree.size = state.input.layout(

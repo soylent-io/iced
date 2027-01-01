@@ -82,6 +82,15 @@ pub trait Editor: Sized + Default {
     /// Overwrites the current contents of the [`Editor`].
     fn overwrite(&mut self, new_text: &str);
 
+    /// Overwrites the current contents of the [`Editor`], folding the
+    /// replacement into its last change, so undoing that change undoes both.
+    ///
+    /// Use it when the text of an edit is replaced in response to it,
+    /// like when normalizing input.
+    fn amend(&mut self, new_text: &str) {
+        self.overwrite(new_text);
+    }
+
     /// Runs a [`text::Highlighter`] in the [`Editor`].
     fn highlight<P: text::Parser>(
         &mut self,

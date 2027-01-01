@@ -777,25 +777,43 @@ impl editor::Editor for Editor {
                 text::to_align(internal.alignment),
             );
 
-            let line = cursor.line.min(buffer.lines.len().saturating_sub(1));
+            restore_cursor(&mut internal.editor, cursor, &mut font_system.raw);
+        });
+    }
 
-            let new_cursor = cosmic_text::Cursor {
-                line,
-                index: buffer
-                    .lines
-                    .get(line)
-                    .map(|line| line.text().floor_char_boundary(cursor.index))
-                    .unwrap_or_default(),
-                affinity: if !buffer.lines.is_empty() {
-                    cursor.affinity
-                } else {
-                    cosmic_text::Affinity::Before
-                },
-            };
+    fn amend(&mut self, new_text: &str) {
+        let old_text = editor::Editor::text(self);
 
-            internal.editor.set_cursor(new_cursor);
+        // Replace only what differs, so the history keeps small changes
+        let (prefix, suffix) = common_ends(&old_text, new_text);
 
-            shape_until_cursor(&mut internal.editor, &mut font_system.raw);
+        if prefix == old_text.len() && prefix == new_text.len() {
+            return;
+        }
+
+        self.with_internal_mut(|internal| {
+            let mut font_system = text::font_system().write().expect("Write font system");
+
+            let editor = &mut internal.editor;
+            let cursor = editor.cursor();
+
+            editor.set_selection(cosmic_text::Selection::None);
+
+            let buffer = buffer_from_editor(editor);
+            let start = cursor_at(buffer, prefix);
+            let end = cursor_at(buffer, old_text.len() - suffix);
+
+            editor.start_change();
+            editor.delete_range(start, end);
+            let _ = editor.insert_at(start, &new_text[prefix..new_text.len() - suffix], None);
+
+            if let Some(change) = editor.finish_change()
+                && !change.items.is_empty()
+            {
+                internal.history.amend(change);
+            }
+
+            restore_cursor(editor, cursor, &mut font_system.raw);
         });
     }
 
@@ -1022,6 +1040,92 @@ where
     }
 }
 
+/// Returns the lengths of the longest common prefix and suffix of the texts,
+/// without overlap, at char boundaries and never splitting a CRLF.
+fn common_ends(old: &str, new: &str) -> (usize, usize) {
+    let is_cut = |text: &str, i: usize| {
+        text.is_char_boundary(i)
+            && !(text.as_bytes().get(i.wrapping_sub(1)) == Some(&b'\r')
+                && text.as_bytes().get(i) == Some(&b'\n'))
+    };
+
+    let mut prefix = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    while !(is_cut(old, prefix) && is_cut(new, prefix)) {
+        prefix -= 1;
+    }
+
+    let max_suffix = old.len().min(new.len()) - prefix;
+
+    let mut suffix = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take(max_suffix)
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    while !(is_cut(old, old.len() - suffix) && is_cut(new, new.len() - suffix)) {
+        suffix -= 1;
+    }
+
+    (prefix, suffix)
+}
+
+/// Returns the cursor at the given byte offset of the text of the buffer,
+/// with its lines joined by their endings.
+fn cursor_at(buffer: &cosmic_text::Buffer, mut offset: usize) -> cosmic_text::Cursor {
+    for (i, line) in buffer.lines.iter().enumerate() {
+        let len = line.text().len();
+
+        if offset <= len {
+            return cosmic_text::Cursor::new(i, offset);
+        }
+
+        offset -= len + line.ending().as_str().len().max(1);
+    }
+
+    let last = buffer.lines.len().saturating_sub(1);
+
+    cosmic_text::Cursor::new(
+        last,
+        buffer.lines.get(last).map_or(0, |line| line.text().len()),
+    )
+}
+
+/// Places the cursor as close as possible to where it was before the text
+/// was replaced.
+fn restore_cursor(
+    editor: &mut cosmic_text::Editor<'static>,
+    cursor: cosmic_text::Cursor,
+    font_system: &mut cosmic_text::FontSystem,
+) {
+    let buffer = buffer_from_editor(editor);
+    let line = cursor.line.min(buffer.lines.len().saturating_sub(1));
+
+    let new_cursor = cosmic_text::Cursor {
+        line,
+        index: buffer
+            .lines
+            .get(line)
+            .map(|line| line.text().floor_char_boundary(cursor.index))
+            .unwrap_or_default(),
+        affinity: if !buffer.lines.is_empty() {
+            cursor.affinity
+        } else {
+            cosmic_text::Affinity::Before
+        },
+    };
+
+    editor.set_cursor(new_cursor);
+
+    shape_until_cursor(editor, font_system);
+}
+
 fn shape_until_cursor(
     editor: &mut cosmic_text::Editor<'static>,
     font_system: &mut cosmic_text::FontSystem,
@@ -1081,5 +1185,30 @@ impl History {
         self.changes.truncate(self.current);
         self.changes.push(change);
         self.current += 1;
+    }
+
+    /// Folds the change into the last change, if nothing is undone, so they
+    /// are undone together.
+    fn amend(&mut self, change: cosmic_text::Change) {
+        let is_at_end = self.current == self.changes.len();
+
+        match self.changes.last_mut() {
+            Some(last) if is_at_end => last.items.extend(change.items),
+            _ => self.push(change),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn common_ends_keep_chars_and_crlf_whole() {
+        assert_eq!(common_ends("abc", "abc"), (3, 0));
+        assert_eq!(common_ends("abc", "aBc"), (1, 1));
+        assert_eq!(common_ends("aa", "aaa"), (2, 0));
+        assert_eq!(common_ends("é", "è"), (0, 0));
+        assert_eq!(common_ends("a\r\nb", "a\rb"), (1, 1));
     }
 }

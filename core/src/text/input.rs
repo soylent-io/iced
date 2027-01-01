@@ -65,11 +65,20 @@ impl<R: text::Renderer> Input<R> {
     }
 
     pub fn overwrite(&mut self, value: &str) {
-        self.editor.overwrite(value);
+        self.replace(value, R::Editor::overwrite);
+    }
+
+    /// Overwrites the value like [`Self::overwrite`], but keeps the undo
+    /// history, folding the replacement into the last edit.
+    pub fn amend(&mut self, value: &str) {
+        self.replace(value, R::Editor::amend);
+    }
+
+    fn replace(&mut self, value: &str, replace: fn(&mut R::Editor, &str)) {
+        replace(&mut self.editor, value);
 
         if let Some(secure) = &mut self.secure {
-            let secured = protect(value, self.multiline.is_some());
-            secure.overwrite(&secured);
+            replace(secure, &protect(value, self.multiline.is_some()));
         }
     }
 

@@ -97,9 +97,45 @@ fn undo_after_the_app_clears_the_value_does_not_panic() {
     let mut simulator = simulator.rebuild(field(""));
     let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
 
-    // The history of the replaced text is gone
+    // The clear answered the last edit, so undo reverts both
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("ab"));
+}
+
+#[test]
+fn undo_keeps_history_when_the_app_normalizes() {
+    let mut simulator = focused("");
+
+    for (typed, normalized) in [("a", "A"), ("b", "AB")] {
+        let _ = simulator.typewrite(typed);
+
+        let _ = simulator.drain().count();
+        simulator = simulator.rebuild(field(normalized));
+    }
+
+    let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
+    assert_eq!(simulator.drain().last().as_deref(), Some("A"));
+
+    let _ = simulator.drain().count();
+    simulator = simulator.rebuild(field("A"));
+
+    let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
+    assert_eq!(simulator.drain().last().as_deref(), Some(""));
+}
+
+#[test]
+fn undo_after_the_app_sets_the_value_keeps_it() {
+    let mut simulator = focused("");
+    let _ = simulator.typewrite("ab");
+
+    // The app accepts the edits, then sets the value on its own
+    let _ = simulator.drain().count();
+    simulator = simulator.rebuild(field("ab"));
+    simulator = simulator.rebuild(field("xyz"));
+
+    let _ = simulator.simulate([command_z(keyboard::Modifiers::empty())]);
+
     let messages: Vec<String> = simulator.into_messages().collect();
-    assert!(messages.iter().all(String::is_empty), "{messages:?}");
+    assert!(messages.iter().all(|m| m == "xyz"), "{messages:?}");
 }
 
 #[test]

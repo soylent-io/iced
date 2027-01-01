@@ -29,6 +29,7 @@ where
     to_string: &'a dyn Fn(&T) -> String,
     on_selected: Box<dyn FnMut(T) -> Message + 'a>,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
+    on_close: Option<Message>,
     width: f32,
     height: Length,
     padding: Padding,
@@ -65,6 +66,7 @@ where
             to_string,
             on_selected: Box::new(on_selected),
             on_option_hovered,
+            on_close: None,
             width: 0.0,
             height: Length::Shrink,
             padding: Padding::ZERO,
@@ -75,6 +77,13 @@ where
             font: None,
             class,
         }
+    }
+
+    /// Sets the message produced after an option is selected, as the
+    /// [`Menu`] closes.
+    pub fn on_close(mut self, message: Message) -> Self {
+        self.on_close = Some(message);
+        self
     }
 
     /// Sets the width of the [`Menu`].
@@ -210,6 +219,7 @@ where
             to_string,
             on_selected,
             on_option_hovered,
+            on_close,
             padding,
             font,
             text_size,
@@ -227,6 +237,7 @@ where
             to_string,
             on_selected,
             on_option_hovered,
+            on_close,
             font,
             text_size,
             line_height,
@@ -367,6 +378,7 @@ where
     to_string: &'a dyn Fn(&T) -> String,
     on_selected: Box<dyn FnMut(T) -> Message + 'a>,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
+    on_close: Option<Message>,
     padding: Padding,
     text_size: Option<Pixels>,
     line_height: Option<text::LineHeight>,
@@ -378,6 +390,20 @@ where
 
 struct ListState {
     is_hovered: Option<bool>,
+}
+
+impl<T, Message, Theme> List<'_, '_, T, Message, Theme>
+where
+    T: Clone,
+    Theme: Catalog,
+{
+    fn select(&mut self, option: &T, shell: &mut Shell<'_, Message>) {
+        shell.publish((self.on_selected)(option.clone()));
+
+        if let Some(on_close) = self.on_close.take() {
+            shell.publish(on_close);
+        }
+    }
 }
 
 impl<T, Message, Theme> Meta for List<'_, '_, T, Message, Theme> where Theme: Catalog {}
@@ -451,7 +477,7 @@ where
                     *self.hovered_option = Some(option_index);
 
                     if let Some(option) = self.options.get(option_index) {
-                        shell.publish((self.on_selected)(option.clone()));
+                        self.select(option, shell);
                         shell.capture_event();
                     }
                 }
@@ -480,7 +506,7 @@ where
                     *self.hovered_option = Some(option_index);
 
                     if let Some(option) = self.options.get(option_index) {
-                        shell.publish((self.on_selected)(option.clone()));
+                        self.select(option, shell);
                         shell.capture_event();
                     }
                 }

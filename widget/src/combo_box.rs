@@ -588,6 +588,9 @@ where
             }
         }
 
+        // Checked after the keys, since Enter unfocuses
+        let is_focused = internal.editor.input.is_focused();
+
         if was_focused != is_focused {
             if is_focused {
                 if let Some(on_open) = self.on_open.take() {
@@ -720,6 +723,10 @@ where
                 .padding(self.padding)
                 .shaping(self.shaping)
                 .ellipsis(self.ellipsis);
+
+                if let Some(on_close) = &self.on_close {
+                    menu = menu.on_close(on_close.clone());
+                }
 
                 if let Some(font) = self.font {
                     menu = menu.font(font);

@@ -1247,7 +1247,8 @@ struct Segment {
     start: Point,
     started: Instant,
     duration: f32,
-    slope: f32,
+    /// The initial slope of the easing curve of each axis.
+    slope: Vector,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1392,7 +1393,7 @@ impl Default for State {
                 start: Point::ORIGIN,
                 started: Instant::now(),
                 duration: 0.0,
-                slope: 0.0,
+                slope: Vector::ZERO,
             },
             last_frame: None,
             last_translation: Vector::ZERO,
@@ -1935,7 +1936,7 @@ impl State {
                 start: current,
                 started: now,
                 duration: Self::smooth_scroll_duration(distance),
-                slope: 0.0,
+                slope: Vector::ZERO,
             };
             self.last_frame = Some(now);
             return;
@@ -1961,19 +1962,20 @@ impl State {
             target.destination.y - start.y,
         );
 
-        // The signed dimension with the largest magnitude, like Chromium's
-        let max_dimension = if new.x.abs() > new.y.abs() {
-            new.x
+        // The signed dimension with the largest magnitude, like Chromium's,
+        // and the current velocity along it
+        let (max_dimension, major_velocity) = if new.x.abs() > new.y.abs() {
+            (new.x, velocity.x)
         } else {
-            new.y
+            (new.y, velocity.y)
         };
 
         // The new duration, bounded so that a small delta added at high
         // velocity does not "rubber band"; a bound with the wrong sign means
         // the new delta is against the current motion, and does not apply
         let mut duration = Self::smooth_scroll_duration(max_dimension.abs());
-        if velocity.abs() > 0.01 {
-            let bound = SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND * max_dimension / velocity;
+        if major_velocity.abs() > 0.01 {
+            let bound = SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND * max_dimension / major_velocity;
 
             if bound > 0.0 {
                 duration = duration.min(bound);
@@ -1989,10 +1991,19 @@ impl State {
             return;
         }
 
-        // Adjust the initial slope of the new segment so that it starts with
-        // the current velocity
-        let slope = (velocity * (duration / max_dimension))
-            .clamp(-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP);
+        // Adjust the initial slope of each axis so that it starts with its
+        // velocity; a minor axis no more steeply than the major one can
+        let slope = |velocity: f32, distance: f32| {
+            if distance.abs() < 0.01 {
+                0.0
+            } else {
+                (velocity * (duration / distance)).clamp(
+                    -SMOOTH_SCROLL_SLOPE_CLAMP,
+                    SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND,
+                )
+            }
+        };
+        let slope = Vector::new(slope(velocity.x, new.x), slope(velocity.y, new.y));
 
         self.target = Some(target);
         self.segment = Segment {
@@ -2038,13 +2049,9 @@ impl State {
             return false;
         }
 
-        let bez = Self::smooth_scroll_progress(progress, self.segment.slope);
-        self.offset_x = Offset::Absolute(
-            self.segment.start.x + (target.destination.x - self.segment.start.x) * bez,
-        );
-        self.offset_y = Offset::Absolute(
-            self.segment.start.y + (target.destination.y - self.segment.start.y) * bez,
-        );
+        let position = self.animated_position(now);
+        self.offset_x = Offset::Absolute(position.x);
+        self.offset_y = Offset::Absolute(position.y);
 
         self.last_frame = Some(now);
         true
@@ -2082,19 +2089,23 @@ impl State {
 
         let t = (now - started).as_secs_f32();
         let progress = (t / self.segment.duration).clamp(0.0, 1.0);
-        let bez = Self::smooth_scroll_progress(progress, self.segment.slope);
+        let slope = self.segment.slope;
 
         Point::new(
-            self.segment.start.x + (target.destination.x - self.segment.start.x) * bez,
-            self.segment.start.y + (target.destination.y - self.segment.start.y) * bez,
+            self.segment.start.x
+                + (target.destination.x - self.segment.start.x)
+                    * Self::smooth_scroll_progress(progress, slope.x),
+            self.segment.start.y
+                + (target.destination.y - self.segment.start.y)
+                    * Self::smooth_scroll_progress(progress, slope.y),
         )
     }
 
-    /// The animated velocity at `now`, in pixels per second along the
-    /// segment's largest dimension, or `0.0` if a segment is not running.
-    fn animated_velocity(&self, now: Instant) -> f32 {
+    /// The animated velocity of each axis at `now`, in pixels per second,
+    /// or zero if a segment is not running.
+    fn animated_velocity(&self, now: Instant) -> Vector {
         let Some(target) = self.target else {
-            return 0.0;
+            return Vector::ZERO;
         };
 
         let started = self.segment.started;
@@ -2103,15 +2114,23 @@ impl State {
         let progress = (t / self.segment.duration).clamp(0.0, 1.0);
 
         if progress >= 1.0 {
-            return 0.0;
+            return Vector::ZERO;
         }
 
-        let dx = target.destination.x - self.segment.start.x;
-        let dy = target.destination.y - self.segment.start.y;
-        let max_dimension = if dx.abs() > dy.abs() { dx } else { dy };
+        let velocity = |distance: f32, slope: f32| {
+            Self::smooth_scroll_curve_slope(progress, slope) * distance / self.segment.duration
+        };
 
-        Self::smooth_scroll_curve_slope(progress, self.segment.slope) * max_dimension
-            / self.segment.duration
+        Vector::new(
+            velocity(
+                target.destination.x - self.segment.start.x,
+                self.segment.slope.x,
+            ),
+            velocity(
+                target.destination.y - self.segment.start.y,
+                self.segment.slope.y,
+            ),
+        )
     }
 
     /// The duration (in seconds) of a smooth scrolling segment covering the

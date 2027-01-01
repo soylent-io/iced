@@ -1960,3 +1960,82 @@ fn on_scroll_action_can_scroll() {
     assert_eq!(offsets, vec![1000.0]);
     assert!(sources.into_iter().all(|source| source == Source::Action));
 }
+
+/// An [`element_xy`] that records each offset it reports.
+fn recorded_xy(
+    offsets: &Rc<RefCell<Vec<core::Vector>>>,
+) -> Scrollable<'static, Scroll, Space, Theme> {
+    let offsets = offsets.clone();
+
+    element_xy(40_000, 40_000).on_scroll(move |scroll: Scroll| {
+        let offset = scroll.viewport.absolute_offset();
+        offsets
+            .borrow_mut()
+            .push(core::Vector::new(offset.x, offset.y));
+
+        Some(scroll)
+    })
+}
+
+/// How far the offsets move in the next frame.
+fn frame_step(
+    simulator: &mut Simulator<'_, Scroll>,
+    instant: &mut Instant,
+    offsets: &Rc<RefCell<Vec<core::Vector>>>,
+) -> core::Vector {
+    let last = |offsets: &Rc<RefCell<Vec<core::Vector>>>| {
+        offsets
+            .borrow()
+            .last()
+            .copied()
+            .unwrap_or(core::Vector::ZERO)
+    };
+
+    let before = last(offsets);
+    step_frames(simulator, instant, 1);
+
+    last(offsets) - before
+}
+
+#[test]
+fn notch_across_keeps_the_velocity_of_the_other_axis() {
+    let offsets = Rc::new(RefCell::new(Vec::new()));
+    let mut simulator = simulate(recorded_xy(&offsets));
+    simulator.point_at(Point::new(500.0, 100.0));
+
+    let mut instant = Instant::now();
+    let _ = simulator.scroll(ScrollDelta::Lines { x: 0.0, y: -1.0 });
+    step_frames(&mut simulator, &mut instant, 3);
+
+    let before = frame_step(&mut simulator, &mut instant, &offsets).y;
+
+    let _ = simulator.scroll(ScrollDelta::Lines { x: -1.0, y: 0.0 });
+    let after = frame_step(&mut simulator, &mut instant, &offsets).y;
+
+    assert!(after > before * 0.5, "{after} vs {before}");
+}
+
+#[test]
+fn notch_across_starts_from_rest() {
+    let offsets = Rc::new(RefCell::new(Vec::new()));
+    let mut simulator = simulate(recorded_xy(&offsets));
+    simulator.point_at(Point::new(500.0, 100.0));
+
+    let mut instant = Instant::now();
+    step_frames(&mut simulator, &mut instant, 1);
+    let _ = simulator.scroll(ScrollDelta::Lines { x: -1.0, y: 0.0 });
+    let alone = frame_step(&mut simulator, &mut instant, &offsets).x;
+
+    let offsets = Rc::new(RefCell::new(Vec::new()));
+    let mut simulator = simulate(recorded_xy(&offsets));
+    simulator.point_at(Point::new(500.0, 100.0));
+
+    let _ = simulator.scroll(ScrollDelta::Lines { x: 0.0, y: -3.0 });
+    step_frames(&mut simulator, &mut instant, 3);
+
+    let _ = simulator.scroll(ScrollDelta::Lines { x: -1.0, y: 0.0 });
+    let across = frame_step(&mut simulator, &mut instant, &offsets).x;
+
+    // From rest, if a little quicker in the shorter segment of the run
+    assert!(across < alone * 2.0, "{across} vs {alone}");
+}

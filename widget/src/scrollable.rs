@@ -358,6 +358,22 @@ impl Direction {
         }
     }
 
+    /// The given `delta` on the axes with a scrollbar only.
+    fn mask(&self, delta: Vector) -> Vector {
+        Vector::new(
+            if self.horizontal().is_some() {
+                delta.x
+            } else {
+                0.0
+            },
+            if self.vertical().is_some() {
+                delta.y
+            } else {
+                0.0
+            },
+        )
+    }
+
     fn align(&self, delta: Vector) -> Vector {
         let horizontal_alignment = self.horizontal().map(|p| p.alignment).unwrap_or_default();
 
@@ -3570,14 +3586,14 @@ impl State {
                         let scroll_factor = time_delta.as_secs_f32();
 
                         self.scroll(
-                            direction.align(Vector::new(
+                            direction.mask(direction.align(Vector::new(
                                 delta.x.signum()
                                     * delta.x.abs().powf(AUTOSCROLL_SMOOTHNESS)
                                     * scroll_factor,
                                 delta.y.signum()
                                     * delta.y.abs().powf(AUTOSCROLL_SMOOTHNESS)
                                     * scroll_factor,
-                            )),
+                            ))),
                             bounds,
                             content,
                         );
@@ -3924,26 +3940,16 @@ impl State {
                     mouse::ScrollDelta::Pixels { x, y } => (-Vector::new(x, y), false),
                 };
 
-                let delta = direction.align(delta);
+                // Only the axes with a scrollbar move
+                let aligned = direction.align(delta);
+                let delta = direction.mask(aligned);
 
                 let changed = self.take_over(Source::Wheel, bounds, content, |state| {
                     if smooth_scroll && is_significant {
-                        // Only the axes with a scrollbar move
-                        let delta = Vector::new(
-                            if direction.horizontal().is_some() {
-                                delta.x
-                            } else {
-                                0.0
-                            },
-                            if direction.vertical().is_some() {
-                                delta.y
-                            } else {
-                                0.0
-                            },
-                        );
-
                         state.glide(delta, bounds, content, now());
-                    } else {
+                    } else if delta != Vector::ZERO || aligned == Vector::ZERO {
+                        // A delta only across this scrollable leaves it, and
+                        // its fling, alone
                         state.scroll(delta, bounds, content);
                     }
                 });

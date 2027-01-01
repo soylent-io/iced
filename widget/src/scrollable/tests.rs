@@ -2101,3 +2101,71 @@ fn a_notch_back_near_the_top_does_not_stall_there() {
     assert!(offsets.iter().all(|&offset| offset > 0.0), "{offsets:?}");
     assert_eq!(offsets.last(), Some(&NOTCH));
 }
+
+/// Content of a fixed size, whatever the limits.
+struct Oversized(Size);
+
+impl widget::Meta for Oversized {}
+
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Oversized {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.0.width), Length::Fixed(self.0.height))
+    }
+
+    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, _limits: &layout::Limits) {
+        tree.size = self.0;
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        _renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        _layout: Layout,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+    }
+}
+
+/// A vertical list wider than the window.
+fn wide_list(smooth: bool) -> View {
+    boxed(scroll("list", Oversized(Size::new(1_000.0, 20_000.0))).smooth_scroll(smooth))
+}
+
+#[test]
+fn a_scroll_across_a_vertical_list_moves_nothing() {
+    let deltas = [
+        (ScrollDelta::Pixels { x: -50.0, y: 0.0 }, true),
+        (ScrollDelta::Lines { x: -1.0, y: 0.0 }, false),
+    ];
+
+    for (delta, smooth) in deltas {
+        let mut ui = Ui::new(wide_list(smooth));
+        ui.operate(scroll_to(100.0, Animation::Instant));
+        let _ = ui.settle(FRAME);
+
+        ui.cursor = mouse::Cursor::Available(START);
+        ui.send(Event::Mouse(mouse::Event::WheelScrolled { delta }));
+        let _ = ui.settle(FRAME);
+
+        assert_eq!(ui.offset_of("list"), Vector::new(0.0, 100.0), "{delta:?}");
+    }
+}
+
+#[test]
+fn a_pixel_scroll_across_does_not_stop_a_fling() {
+    let mut ui = Ui::new(wide_list(true));
+    ui.flick(START, Vector::new(0.0, -200.0));
+    assert!(ui.frame(FRAME));
+
+    ui.cursor = mouse::Cursor::Available(START);
+    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: -50.0, y: 0.0 },
+    }));
+    let before = ui.offset();
+    let _ = ui.frame(FRAME);
+
+    assert!(ui.offset() > before, "{} <= {before}", ui.offset());
+}

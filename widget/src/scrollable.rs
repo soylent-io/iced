@@ -2493,15 +2493,15 @@ impl State {
         }
 
         // Snap the targeted axes relative to the content, and keep the
-        // current offsets of the axes the snap does not target
+        // course of the axes the snap does not target
         let x = offset
             .x
             .map(|x| Offset::Relative(x.clamp(0.0, 1.0)))
-            .unwrap_or(self.offset_x);
+            .unwrap_or(self.heading_x());
         let y = offset
             .y
             .map(|y| Offset::Relative(y.clamp(0.0, 1.0)))
-            .unwrap_or(self.offset_y);
+            .unwrap_or(self.heading_y());
 
         self.scroll_smoothly_to(
             Target::new(x, y, bounds, content),
@@ -2537,15 +2537,15 @@ impl State {
         }
 
         // Scroll the targeted axes to their clamped absolute offsets, and
-        // keep the current offsets of the axes the scroll does not target
+        // keep the course of the axes the scroll does not target
         let x = offset
             .x
             .map(|x| Offset::Absolute(Self::clamp_offset(x, bounds.width, content.width)))
-            .unwrap_or(self.offset_x);
+            .unwrap_or(self.heading_x());
         let y = offset
             .y
             .map(|y| Offset::Absolute(Self::clamp_offset(y, bounds.height, content.height)))
-            .unwrap_or(self.offset_y);
+            .unwrap_or(self.heading_y());
 
         self.scroll_smoothly_to(
             Target::new(x, y, bounds, content),
@@ -2573,6 +2573,16 @@ impl State {
         } else {
             self.scroll(delta, bounds, content);
         }
+    }
+
+    /// Where the X offset heads: the running animation's target, if any.
+    fn heading_x(&self) -> Offset {
+        self.target.map_or(self.offset_x, |target| target.x)
+    }
+
+    /// Where the Y offset heads: the running animation's target, if any.
+    fn heading_y(&self) -> Offset {
+        self.target.map_or(self.offset_y, |target| target.y)
     }
 
     /// Whether the given [`Animation`] requests a smooth scroll, given the

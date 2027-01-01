@@ -1960,3 +1960,35 @@ fn on_scroll_action_can_scroll() {
     assert_eq!(offsets, vec![1000.0]);
     assert!(sources.into_iter().all(|source| source == Source::Action));
 }
+
+#[test]
+fn smooth_snap_on_one_axis_keeps_the_other_gliding() {
+    let mut simulator = simulate(element_xy(4000, 3000));
+    simulator.point_at(Point::new(500.0, 100.0));
+
+    let _ = simulator.scroll(ScrollDelta::Lines { x: -1.0, y: 0.0 });
+
+    let mut instant = Instant::now();
+    step_frames(&mut simulator, &mut instant, 1);
+
+    let mut operation = operation::scrollable::snap_to(
+        ELEMENT_ID,
+        RelativeOffset {
+            x: None,
+            y: Some(0.5),
+        },
+        operation::Animation::Smooth,
+    );
+
+    simulator.operate(&mut operation);
+    step_frames(&mut simulator, &mut instant, 60);
+
+    let offsets: Vec<_> = simulator
+        .into_messages()
+        .map(|scroll| scroll.viewport.absolute_offset())
+        .map(|offset| (offset.x, offset.y))
+        .collect();
+
+    // The notch goes on to its end
+    assert_eq!(offsets.last(), Some(&(px(1.0), 1400.0)), "{offsets:?}");
+}

@@ -2306,7 +2306,8 @@ impl State {
         self.ease(glide, bounds, content, now);
     }
 
-    /// Scrolls smoothly to the given offsets; an axis set to `None` stops.
+    /// Scrolls smoothly to the given offsets; an axis set to `None` keeps its
+    /// course.
     fn animate_to(
         &mut self,
         x: Option<Offset>,
@@ -2327,20 +2328,17 @@ impl State {
             let mut glide = state.glide_or_rest(now());
 
             for (axis, offset) in [(Axis::X, x), (Axis::Y, y)] {
+                let Some(offset) = offset else {
+                    continue;
+                };
+
                 let (viewport, length) = (axis.length(bounds), axis.length(content));
                 let lane = glide.lane_mut(axis);
+                let shift = lane.origin(viewport, length) - offset.absolute(viewport, length);
 
-                match offset {
-                    Some(offset) => {
-                        let shift =
-                            lane.origin(viewport, length) - offset.absolute(viewport, length);
-
-                        lane.rebase(offset, shift);
-                        lane.rest = 0.0;
-                        lane.is_delta = false;
-                    }
-                    None => lane.stop(),
-                }
+                lane.rebase(offset, shift);
+                lane.rest = 0.0;
+                lane.is_delta = false;
             }
 
             state.ease(glide, bounds, content, now());

@@ -1870,3 +1870,32 @@ fn a_run_undone_in_place_is_reported_as_ended() {
     assert_eq!(last.target, None, "{scrolls:?}");
     assert_eq!(last.viewport.absolute_offset().y, 5000.0);
 }
+
+impl Ui {
+    /// Turns the wheel by the given lines on both axes.
+    fn wheel_both(&mut self, x: f32, y: f32) {
+        self.cursor = mouse::Cursor::Available(START);
+        self.send(Event::Mouse(mouse::Event::WheelScrolled {
+            delta: ScrollDelta::Lines { x, y },
+        }));
+    }
+}
+
+#[test]
+fn a_smooth_snap_on_one_axis_keeps_the_other_gliding() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(-1.0, -1.0);
+    assert!(ui.frame(FRAME));
+
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(0.5),
+        },
+        Animation::Smooth,
+    ));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list"), Vector::new(NOTCH, END / 2.0));
+}

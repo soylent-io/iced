@@ -529,6 +529,7 @@ pub fn cursor_position(position: winit::dpi::PhysicalPosition<f64>, scale_factor
 /// [`iced`]: https://github.com/iced-rs/iced/tree/0.12
 pub fn touch_event(touch: winit::event::Touch, scale_factor: f32) -> touch::Event {
     let id = touch::Finger(touch.id);
+    let time = touch.time;
     let position = {
         let location = touch.location.to_logical::<f64>(f64::from(scale_factor));
 
@@ -536,10 +537,10 @@ pub fn touch_event(touch: winit::event::Touch, scale_factor: f32) -> touch::Even
     };
 
     match touch.phase {
-        winit::event::TouchPhase::Started => touch::Event::FingerPressed { id, position },
-        winit::event::TouchPhase::Moved => touch::Event::FingerMoved { id, position },
-        winit::event::TouchPhase::Ended => touch::Event::FingerLifted { id, position },
-        winit::event::TouchPhase::Cancelled => touch::Event::FingerLost { id, position },
+        winit::event::TouchPhase::Started => touch::Event::FingerPressed { id, position, time },
+        winit::event::TouchPhase::Moved => touch::Event::FingerMoved { id, position, time },
+        winit::event::TouchPhase::Ended => touch::Event::FingerLifted { id, position, time },
+        winit::event::TouchPhase::Cancelled => touch::Event::FingerLost { id, position, time },
     }
 }
 

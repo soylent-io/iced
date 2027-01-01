@@ -252,6 +252,7 @@ where
         self.simulate_one(Event::Touch(touch::Event::FingerPressed {
             id: FINGER,
             position,
+            time: None,
         }))
     }
 
@@ -263,6 +264,7 @@ where
         self.simulate_one(Event::Touch(touch::Event::FingerMoved {
             id: FINGER,
             position,
+            time: None,
         }))
     }
 
@@ -276,6 +278,7 @@ where
         let status = self.simulate_one(Event::Touch(touch::Event::FingerLifted {
             id: FINGER,
             position,
+            time: None,
         }));
 
         self.cursor = mouse::Cursor::Unavailable;

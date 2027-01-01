@@ -767,6 +767,7 @@ where
                     &Event::Touch(touch::Event::FingerLost {
                         id,
                         position: position + state.last_translation,
+                        time: None,
                     }),
                     content_layout,
                     mouse::Cursor::Unavailable,

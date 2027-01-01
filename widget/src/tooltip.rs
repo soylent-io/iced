@@ -208,8 +208,8 @@ where
             }
             (
                 Event::Touch(
-                    touch::Event::FingerLifted { id, position }
-                    | touch::Event::FingerLost { id, position },
+                    touch::Event::FingerLifted { id, position, time }
+                    | touch::Event::FingerLost { id, position, time },
                 ),
                 _,
             ) if state.finger() == Some(*id) => {
@@ -229,6 +229,7 @@ where
                         &Event::Touch(touch::Event::FingerLost {
                             id: *id,
                             position: *position,
+                            time: *time,
                         }),
                         layout,
                         cursor,

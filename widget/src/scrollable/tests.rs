@@ -245,19 +245,35 @@ impl Ui {
 }
 
 fn press(id: touch::Finger, position: Point) -> touch::Event {
-    touch::Event::FingerPressed { id, position }
+    touch::Event::FingerPressed {
+        id,
+        position,
+        time: None,
+    }
 }
 
 fn moved(id: touch::Finger, position: Point) -> touch::Event {
-    touch::Event::FingerMoved { id, position }
+    touch::Event::FingerMoved {
+        id,
+        position,
+        time: None,
+    }
 }
 
 fn lifted(id: touch::Finger, position: Point) -> touch::Event {
-    touch::Event::FingerLifted { id, position }
+    touch::Event::FingerLifted {
+        id,
+        position,
+        time: None,
+    }
 }
 
 fn lost(id: touch::Finger, position: Point) -> touch::Event {
-    touch::Event::FingerLost { id, position }
+    touch::Event::FingerLost {
+        id,
+        position,
+        time: None,
+    }
 }
 
 fn scroll(

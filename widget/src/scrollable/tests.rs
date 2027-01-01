@@ -1514,7 +1514,7 @@ fn a_tilt_notch_does_not_stop_a_vertical_fling() {
 }
 
 #[test]
-fn a_stopping_jump_ends_a_notch() {
+fn a_jump_after_a_stop_drops_the_notch() {
     let mut ui = notched();
     ui.operate(stop());
     ui.operate(scroll_to(500.0, Animation::Instant));
@@ -2234,7 +2234,7 @@ fn a_jump_on_one_axis_keeps_the_notch_of_the_other() {
 }
 
 #[test]
-fn a_stop_on_one_axis_ends_the_notch_of_both() {
+fn a_jump_on_one_axis_after_a_stop_keeps_the_other_still() {
     let mut ui = Ui::new(grid(20_000, 20_000));
     ui.wheel_both(-1.0, -1.0);
     assert!(ui.frame(FRAME));

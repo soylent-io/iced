@@ -3285,11 +3285,6 @@ impl State {
         content: Size,
         source: Source,
     ) {
-        // Nothing to move: a fling goes on
-        if x.is_none() && y.is_none() && self.glide.is_none() {
-            return;
-        }
-
         let before = self.motion(bounds, content);
 
         if let Some(mut glide) = self.glide {
@@ -3346,7 +3341,6 @@ impl State {
         // A fling goes on along the axes the jump does not move
         let moved = self.position(bounds, content) - before.1;
         self.stop_fling_on(moved.x != 0.0, moved.y != 0.0);
-        self.end_animation();
 
         if self.motion(bounds, content) != before {
             self.source = Some(source);
@@ -3356,23 +3350,19 @@ impl State {
     /// Stops the glide and the fling, including one a touch stopped, where
     /// they are; an axis the glide has not moved keeps its snap.
     fn stop(&mut self, bounds: Rectangle, content: Size) {
-        let before = self.motion(bounds, content);
+        let _ = self.take_over(Source::Operation, bounds, content, |state| {
+            if let Some(glide) = state.glide {
+                for axis in [Axis::X, Axis::Y] {
+                    let lane = glide.lane(axis);
 
-        if let Some(glide) = self.glide {
-            for axis in [Axis::X, Axis::Y] {
-                let lane = glide.lane(axis);
-
-                if lane.base.is_snapped() && lane.drawn.abs() < 0.5 {
-                    *self.offset_mut(axis) = lane.base;
+                    if lane.base.is_snapped() && lane.drawn.abs() < 0.5 {
+                        *state.offset_mut(axis) = lane.base;
+                    }
                 }
             }
-        }
 
-        self.cancel();
-
-        if self.motion(bounds, content) != before {
-            self.source = Some(Source::Operation);
-        }
+            state.cancel();
+        });
     }
 
     /// Scrolls by the provided [`AbsoluteOffset`], with the given

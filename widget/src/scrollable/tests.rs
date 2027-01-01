@@ -549,6 +549,22 @@ fn batched_moves_fling_at_the_velocity_of_their_times() {
 }
 
 #[test]
+fn fling_follows_a_scaled_float() {
+    let mut flicked = Ui::new(list(20_000));
+    flicked.flick(START, FLICK);
+    let expected = flicked.fling_velocity();
+
+    let mut ui = Ui::new(boxed(crate::float(list(20_000)).scale(2.0)));
+    ui.flick(START, FLICK);
+    let velocity = ui.fling_velocity();
+
+    assert!(
+        (velocity * 2.0 / expected - 1.0).abs() < 0.05,
+        "{velocity} {expected}"
+    );
+}
+
+#[test]
 fn batched_moves_with_a_rest_before_the_lift_do_not_fling() {
     let rest = FLING_REST.as_millis() as u64 + 20;
     let mut ui = batched_flick(rest, 4 * FRAME + rest);

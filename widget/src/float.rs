@@ -5,6 +5,7 @@ use crate::core::layout;
 use crate::core::mouse;
 use crate::core::overlay;
 use crate::core::renderer;
+use crate::core::touch;
 use crate::core::widget;
 use crate::core::widget::tree;
 use crate::core::{
@@ -259,9 +260,22 @@ where
     ) {
         let inverse = self.transformation.inverse();
 
+        // The content sees touches where it sees the cursor
+        let mut event = event.clone();
+
+        if let Event::Touch(
+            touch::Event::FingerPressed { position, .. }
+            | touch::Event::FingerMoved { position, .. }
+            | touch::Event::FingerLifted { position, .. }
+            | touch::Event::FingerLost { position, .. },
+        ) = &mut event
+        {
+            *position = *position * inverse;
+        }
+
         self.float.content.update(
             self.state,
-            event,
+            &event,
             self.layout,
             cursor * inverse,
             renderer,

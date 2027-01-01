@@ -376,6 +376,9 @@ struct Internal<T, R: text::Renderer> {
     option_matchers: Vec<String>,
     filtered_options: Vec<T>,
     version: u64,
+    /// The focus as `update` last saw it, so a change made by an
+    /// operation is handled too.
+    is_focused: bool,
 }
 
 impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
@@ -467,6 +470,7 @@ where
             option_matchers: Vec::new(),
             hovered_option: Some(0),
             version: 0,
+            is_focused: false,
         })
     }
 
@@ -500,7 +504,7 @@ where
     ) {
         let internal = tree.state.downcast_mut::<Internal<T, Renderer>>();
 
-        let was_focused = internal.editor.input.is_focused();
+        let was_focused = internal.is_focused;
 
         let edit = internal.editor.input.update::<Message>(
             event,
@@ -604,6 +608,8 @@ where
         }
 
         if was_focused != is_focused {
+            internal.is_focused = is_focused;
+
             if is_focused {
                 if let Some(on_open) = self.on_open.take() {
                     shell.publish(on_open);

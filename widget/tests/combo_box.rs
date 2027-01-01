@@ -2,8 +2,10 @@
 use iced_test::{Simulator, selector};
 use iced_widget::Renderer;
 use iced_widget::combo_box::{self, ComboBox};
+use iced_widget::core::time::Instant;
 use iced_widget::core::widget::Id;
-use iced_widget::core::{Theme, keyboard};
+use iced_widget::core::widget::operation::focusable;
+use iced_widget::core::{Event, Theme, keyboard, window};
 
 const ID: &str = "combo";
 
@@ -11,6 +13,33 @@ fn combo<'a>(state: &'a combo_box::State<String>) -> ComboBox<'a, String, String
     ComboBox::new(state, "placeholder", None, |option| option)
         .id(ID)
         .on_input(|value| value)
+}
+
+/// A [`combo`] with a selection that reports opening and closing.
+fn combo_on<'a>(
+    state: &'a combo_box::State<String>,
+    selection: &str,
+) -> ComboBox<'a, String, String, Theme> {
+    ComboBox::new(state, "placeholder", Some(&selection.to_owned()), |option| option)
+        .id(ID)
+        .on_input(|value| value)
+        .on_open("opened".to_owned())
+        .on_close("closed".to_owned())
+}
+
+fn fruits() -> combo_box::State<String> {
+    combo_box::State::new(
+        ["apple", "apricot", "banana"]
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+    )
+}
+
+fn redraw(simulator: &mut Simulator<'_, String, Theme, Renderer>) {
+    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
+        Instant::now(),
+    ))]);
 }
 
 #[test]
@@ -70,4 +99,37 @@ fn new_options_keep_the_hovered_option() {
     let _ = simulator.tap_key(keyboard::key::Named::Enter);
 
     assert_eq!(simulator.into_messages().last().as_deref(), Some("apricot"));
+}
+
+#[test]
+fn unfocus_operation_resets_and_closes() {
+    let state = fruits();
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> =
+        Simulator::new(combo_on(&state, "banana"));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let _ = simulator.typewrite("ap");
+
+    simulator.operate(&mut focusable::unfocus());
+    redraw(&mut simulator);
+
+    assert!(simulator.find("banana").is_ok());
+    assert!(simulator.into_messages().any(|message| message == "closed"));
+}
+
+#[test]
+fn focus_operation_resets_and_opens() {
+    let state = fruits();
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> =
+        Simulator::new(combo_on(&state, "banana"));
+
+    // The selection filters the options down to "banana" until focused
+    simulator.operate(&mut focusable::focus(Id::new(ID)));
+    let _ = simulator.tap_key(keyboard::key::Named::Enter);
+
+    let messages: Vec<_> = simulator.into_messages().collect();
+
+    assert!(messages.iter().any(|message| message == "opened"));
+    assert!(messages.iter().any(|message| message == "apple"));
 }

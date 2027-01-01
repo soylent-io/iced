@@ -241,3 +241,50 @@ fn new_options_without_the_hovered_option_hover_the_first() {
 
     assert_eq!(simulator.into_messages().last().as_deref(), Some("apple"));
 }
+
+#[test]
+fn keys_keep_the_hovered_option_in_view() {
+    let state = combo_box::State::new((0..20).map(|i| format!("option {i}")).collect());
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> =
+        Simulator::new(combo(&state).menu_height(100));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+
+    fn press(
+        simulator: &mut Simulator<'_, String, Theme, Renderer>,
+        key: keyboard::key::Named,
+        shown: &str,
+        hidden: &str,
+    ) {
+        let _ = simulator.tap_key(key);
+        redraw(simulator);
+
+        assert!(simulator.find(shown).is_ok(), "{shown} is shown");
+        assert!(simulator.find(hidden).is_err(), "{hidden} is hidden");
+    }
+
+    // Up wraps to the last option, down back to the first
+    press(
+        &mut simulator,
+        keyboard::key::Named::ArrowUp,
+        "option 19",
+        "option 0",
+    );
+    press(
+        &mut simulator,
+        keyboard::key::Named::ArrowDown,
+        "option 0",
+        "option 19",
+    );
+
+    for _ in 0..9 {
+        let _ = simulator.tap_key(keyboard::key::Named::Tab);
+    }
+
+    press(
+        &mut simulator,
+        keyboard::key::Named::Tab,
+        "option 10",
+        "option 0",
+    );
+}

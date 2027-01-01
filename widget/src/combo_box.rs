@@ -389,14 +389,13 @@ impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
         index.min(self.filtered_options.len().saturating_sub(1))
     }
 
-    /// Hovers the first filtered option, with the menu scrolled to it.
+    /// Hovers the first filtered option.
     fn hover_first<Message>(
         &mut self,
         on_option_hovered: Option<&dyn Fn(T) -> Message>,
         shell: &mut Shell<'_, Message>,
     ) {
         self.hovered_option = Some(0);
-        self.menu = menu::State::default();
 
         if let Some(on_option_hovered) = on_option_hovered
             && let Some(option) = self.filtered_options.first()
@@ -550,6 +549,7 @@ where
             if !was_focused {
                 internal.editor.input.overwrite("");
                 internal.filtered_options = self.state.options.clone();
+                internal.menu = menu::State::default();
                 internal.hover_first(self.on_option_hovered.as_deref(), shell);
                 internal.is_focused.set(true);
 
@@ -571,7 +571,6 @@ where
                             .get(internal.hovered_option())
                             .cloned()
                         {
-                            internal.menu = menu::State::default();
                             internal.editor.selection = None;
                             internal.editor.input.overwrite("");
                             internal.editor.input.unfocus();

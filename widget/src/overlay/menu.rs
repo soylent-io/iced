@@ -7,8 +7,9 @@ use crate::core::overlay;
 use crate::core::renderer;
 use crate::core::text::{self, Text};
 use crate::core::touch;
-use crate::core::widget::Meta;
+use crate::core::widget::operation::{self, Animation, Operation, scrollable::AbsoluteOffset};
 use crate::core::widget::tree::{self, Tree};
+use crate::core::widget::{Id, Meta};
 use crate::core::window;
 use crate::core::{
     Background, Color, Event, Font, Layout, Length, Padding, Pixels, Point, Rectangle, Shadow,
@@ -159,6 +160,9 @@ where
 #[derive(Debug)]
 pub struct State {
     tree: Tree,
+    /// The hovered option and the option count when the hovered option
+    /// was last kept in view.
+    shown: Option<(usize, usize)>,
 }
 
 impl State {
@@ -166,6 +170,7 @@ impl State {
     pub fn new() -> Self {
         Self {
             tree: Tree::empty(),
+            shown: None,
         }
     }
 }
@@ -222,9 +227,18 @@ where
             width,
         } = menu;
 
-        let mut list = Scrollable::new(List {
+        let State { tree, shown } = state;
+
+        // Keep the hovered option in view when it or the options change;
+        // a scroll of the user stays until then
+        let hovered = hovered_option.map(|index| index.min(options.len().saturating_sub(1)));
+        let reveal = hovered.filter(|index| *shown != Some((*index, options.len())));
+        *shown = hovered.map(|index| (index, options.len()));
+
+        let list = List {
             options,
             hovered_option,
+            shown,
             to_string,
             on_selected,
             on_option_hovered,
@@ -235,8 +249,10 @@ where
             ellipsis,
             padding,
             class,
-        })
-        .height(height);
+        };
+
+        let option_height = list.option_height(renderer);
+        let mut list = Scrollable::new(list).height(height);
 
         let space_below = window.height - (position.y + target_height);
         let space_above = position.y;
@@ -254,19 +270,34 @@ where
         )
         .width(width);
 
-        state.tree.diff::<_, _, Renderer>(&mut list);
-        list.layout(&mut state.tree, renderer, &limits);
+        tree.diff::<_, _, Renderer>(&mut list);
+        list.layout(tree, renderer, &limits);
 
-        let layout = Layout::new(state.tree.size).move_to(if space_below > space_above {
+        let layout = Layout::new(tree.size).move_to(if space_below > space_above {
             position + Vector::new(0.0, target_height)
         } else {
-            position - Vector::new(0.0, state.tree.size.height)
+            position - Vector::new(0.0, tree.size.height)
         });
+
+        if let Some(index) = reveal {
+            let top = index as f32 * option_height;
+
+            list.operate(
+                tree,
+                layout,
+                &layout.bounds(),
+                renderer,
+                &mut Reveal {
+                    top,
+                    bottom: top + option_height,
+                },
+            );
+        }
 
         Self {
             layout,
             window,
-            tree: &mut state.tree,
+            tree,
             list,
             class,
         }
@@ -359,12 +390,51 @@ where
     }
 }
 
+/// Scrolls a [`Scrollable`] just enough to show a vertical range of its
+/// content.
+struct Reveal {
+    top: f32,
+    bottom: f32,
+}
+
+impl Operation for Reveal {
+    fn traverse(&mut self, _operate: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        content: Size,
+        translation: Vector,
+        state: &mut dyn operation::Scrollable,
+    ) {
+        let y = if self.top < translation.y {
+            self.top
+        } else if self.bottom > translation.y + bounds.height {
+            self.bottom - bounds.height
+        } else {
+            return;
+        };
+
+        state.scroll_to(
+            AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+            Animation::Instant,
+            bounds,
+            content,
+        );
+    }
+}
+
 struct List<'a, 'b, T, Message, Theme>
 where
     Theme: Catalog,
 {
     options: &'a [T],
     hovered_option: &'a mut Option<usize>,
+    shown: &'a mut Option<(usize, usize)>,
     to_string: &'a dyn Fn(&T) -> String,
     on_selected: Box<dyn FnMut(T) -> Message + 'a>,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
@@ -381,6 +451,24 @@ struct ListState {
     is_hovered: Option<bool>,
     pressed: Option<usize>,
     tap: Tap,
+}
+
+impl<T, Message, Theme> List<'_, '_, T, Message, Theme>
+where
+    Theme: Catalog,
+{
+    fn option_height(&self, renderer: &impl text::Renderer) -> f32 {
+        let text_size = self.text_size.unwrap_or_else(|| renderer.text_size());
+        let line_height = self.line_height.unwrap_or_else(|| renderer.line_height());
+
+        f32::from(line_height.to_absolute(text_size)) + self.padding.y()
+    }
+
+    /// Hovers the option under a pointer, which is in view already.
+    fn hover(&mut self, index: usize) {
+        *self.hovered_option = Some(index);
+        *self.shown = Some((index, self.options.len()));
+    }
 }
 
 impl<T, Message, Theme> Meta for List<'_, '_, T, Message, Theme> where Theme: Catalog {}
@@ -446,16 +534,14 @@ where
             .unwrap_or_default()
             .min(self.options.len().saturating_sub(1));
 
-        let text_size = self.text_size.unwrap_or_else(|| renderer.text_size());
-        let line_height = self.line_height.unwrap_or_else(|| renderer.line_height());
-        let option_height = f32::from(line_height.to_absolute(text_size)) + self.padding.y();
+        let option_height = self.option_height(renderer);
 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(cursor_position) = cursor.position_in(layout.bounds()) {
                     let option_index = (cursor_position.y / option_height) as usize;
 
-                    *self.hovered_option = Some(option_index);
+                    self.hover(option_index);
 
                     if let Some(option) = self.options.get(option_index) {
                         shell.publish((self.on_selected)(option.clone()));
@@ -477,7 +563,7 @@ where
                         shell.request_redraw();
                     }
 
-                    *self.hovered_option = Some(new_hovered_option);
+                    self.hover(new_hovered_option);
                 }
             }
             // A touch selects on lift, so a drag can scroll the list instead
@@ -487,7 +573,7 @@ where
                 if let touch::Event::FingerPressed { .. } = touch_event {
                     state.pressed = cursor.position_in(layout.bounds()).and_then(|position| {
                         let option_index = (position.y / option_height) as usize;
-                        *self.hovered_option = Some(option_index);
+                        self.hover(option_index);
 
                         (option_index < self.options.len()).then_some(option_index)
                     });
@@ -535,9 +621,7 @@ where
     ) {
         let bounds = layout.bounds();
 
-        let text_size = self.text_size.unwrap_or_else(|| renderer.text_size());
-        let line_height = self.line_height.unwrap_or_else(|| renderer.line_height());
-        let option_height = f32::from(line_height.to_absolute(text_size)) + self.padding.y();
+        let option_height = self.option_height(renderer);
 
         let len = self.options.len();
 

@@ -3391,11 +3391,18 @@ impl State {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             // Step the smooth scrolling animation, if any; `last_frame`
             // guards against stepping twice for the same instant
-            if self.last_frame != Some(*now)
-                && self.step(*now, bounds, content)
-                && let Some(notification) = self.notify_scroll(bounds, content)
-            {
-                interact.scroll = Some(notification);
+            if self.last_frame != Some(*now) && self.step(*now, bounds, content) {
+                // A programmatic scroll is not the user's
+                let notification =
+                    if matches!(self.source, Some(Source::Operation | Source::Action)) {
+                        self.notify_viewport(bounds, content)
+                    } else {
+                        self.notify_scroll(bounds, content)
+                    };
+
+                if let Some(notification) = notification {
+                    interact.scroll = Some(notification);
+                }
             }
 
             if self.step_fling(*now, bounds, content) {
@@ -3841,7 +3848,7 @@ impl State {
 
                 let delta = direction.align(delta);
 
-                let _ = self.take_over(Source::Wheel, bounds, content, |state| {
+                let changed = self.take_over(Source::Wheel, bounds, content, |state| {
                     if smooth_scroll && is_significant {
                         // Only the axes with a scrollbar move
                         let delta = Vector::new(
@@ -3863,7 +3870,13 @@ impl State {
                     }
                 });
 
-                let notification = self.notify_scroll(bounds, content);
+                // A notch that changes nothing is left to an enclosing
+                // scrollable, unless the wheel scrolls this one already
+                let notification = if changed {
+                    self.notify_scroll(bounds, content)
+                } else {
+                    None
+                };
                 let has_scrolled = notification.is_some();
 
                 if let Some(notification) = notification {
@@ -3876,9 +3889,7 @@ impl State {
                     self.source = None;
                 }
 
-                let in_transaction = self.last_scrolled.is_some() || self.glide.is_some();
-
-                if has_scrolled || in_transaction {
+                if has_scrolled || self.last_scrolled.is_some() {
                     update.capture = true;
                 }
 

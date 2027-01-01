@@ -1899,3 +1899,32 @@ fn a_smooth_snap_on_one_axis_keeps_the_other_gliding() {
 
     assert_eq!(ui.offset_of("list"), Vector::new(NOTCH, END / 2.0));
 }
+
+#[test]
+fn a_notch_that_changes_nothing_during_a_smooth_snap_reaches_the_outer_list() {
+    let mut ui = Ui::new(scroll(
+        "list",
+        column![
+            scroll("inner", space().width(300).height(20_000)).height(150),
+            space().width(300).height(20_000),
+        ],
+    ));
+    ui.operate(operation::scrollable::snap_to(
+        "inner".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        Animation::Smooth,
+    ));
+    assert!(ui.frame(FRAME));
+    assert!(ui.frame(FRAME));
+
+    // Down, where the inner list is heading already
+    ui.cursor = mouse::Cursor::Available(Point::new(150.0, 50.0));
+    ui.send(Event::Mouse(mouse::Event::WheelScrolled {
+        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    }));
+
+    assert!(reports_the_wheel(&ui), "{:?}", ui.scrolls("list"));
+}

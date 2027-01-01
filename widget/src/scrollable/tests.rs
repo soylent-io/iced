@@ -1148,6 +1148,10 @@ fn a_jump_drops_what_is_left_of_a_programmatic_scroll() {
     assert!(ui.offset() <= NOTCH, "{}", ui.offset());
 }
 
+fn stop() -> impl Operation {
+    operation::scrollable::stop("list".into())
+}
+
 fn scroll_to(y: f32, animation: Animation) -> impl Operation {
     operation::scrollable::scroll_to(
         "list".into(),
@@ -1512,10 +1516,45 @@ fn a_tilt_notch_does_not_stop_a_vertical_fling() {
 #[test]
 fn a_stopping_jump_ends_a_notch() {
     let mut ui = notched();
-    ui.operate(scroll_to(500.0, Animation::Stop));
+    ui.operate(stop());
+    ui.operate(scroll_to(500.0, Animation::Instant));
 
     assert_eq!(ui.settle(FRAME), 0);
     assert_eq!(ui.offset(), 500.0);
+}
+
+#[test]
+fn a_stop_ends_a_notch_where_it_was_drawn() {
+    let mut ui = notched();
+    let drawn = ui.translation();
+    ui.operate(stop());
+
+    assert_eq!(ui.settle(FRAME), 0);
+    assert_eq!(ui.translation(), drawn);
+}
+
+#[test]
+fn a_stop_less_than_half_a_pixel_short_of_a_snap_keeps_it() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(END - 0.4, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    // The app snaps smoothly, then stops short of the end; the list grows
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: None,
+            y: Some(1.0),
+        },
+        Animation::Smooth,
+    ));
+    assert!(ui.frame(FRAME));
+    assert!(ui.offset() < END);
+    ui.operate(stop());
+    let mut ui = ui.rebuild(list(21_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset(), 20_700.0);
 }
 
 /// The velocity of the fling after a second flick that lands once the first
@@ -1676,17 +1715,13 @@ fn a_jump_that_moves_nothing_keeps_a_fling() {
 }
 
 #[test]
-fn a_stop_that_moves_nothing_stops_a_fling() {
+fn a_stop_stops_a_fling() {
     let mut ui = Ui::new(list(200_000));
     ui.operate(scroll_to(100_000.0, Animation::Instant));
     ui.flick(START, FLICK);
     let _ = ui.frame(FRAME);
 
-    ui.operate(operation::scrollable::scroll_to(
-        "list".into(),
-        AbsoluteOffset { x: None, y: None },
-        Animation::Stop,
-    ));
+    ui.operate(stop());
 
     assert!(is_still(&mut ui));
 }
@@ -2205,13 +2240,14 @@ fn a_stop_on_one_axis_ends_the_notch_of_both() {
     assert!(ui.frame(FRAME));
     let scrolled = ui.offset_of("list");
 
+    ui.operate(stop());
     ui.operate(operation::scrollable::scroll_to(
         "list".into(),
         AbsoluteOffset {
             x: Some(500.0),
             y: None,
         },
-        Animation::Stop,
+        Animation::Instant,
     ));
 
     assert_eq!(ui.settle(FRAME), 0);

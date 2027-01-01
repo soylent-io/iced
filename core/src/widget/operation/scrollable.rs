@@ -32,6 +32,13 @@ pub trait Scrollable {
         content: Size,
     );
 
+    /// Stops any motion of the widget where it is, including one the user
+    /// started (e.g. a wheel animation or a fling), which an
+    /// [`Animation::Instant`] scroll keeps.
+    fn stop(&mut self, bounds: Rectangle, content: Size) {
+        let _ = (bounds, content);
+    }
+
     /// Scroll the widget until its content is drawn translated by
     /// `translation`, whatever its anchor.
     fn translate_to(
@@ -164,6 +171,38 @@ pub fn scroll_by<T>(target: Id, offset: AbsoluteOffset, animation: Animation) ->
         offset,
         animation,
     }
+}
+
+/// Produces an [`Operation`] that stops any motion of the widget with the
+/// given [`Id`], including one the user started.
+///
+/// Chain it before an [`Animation::Instant`] scroll to jump without keeping
+/// what a wheel notch has left to go, e.g. to show a selected row.
+pub fn stop<T>(target: Id) -> impl Operation<T> {
+    struct Stop {
+        target: Id,
+    }
+
+    impl<T> Operation<T> for Stop {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+            operate(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            content: Size,
+            _translation: Vector,
+            state: &mut dyn Scrollable,
+        ) {
+            if Some(&self.target) == id {
+                state.stop(bounds, content);
+            }
+        }
+    }
+
+    Stop { target }
 }
 
 /// The amount of absolute offset in each direction of a [`Scrollable`].

@@ -79,6 +79,15 @@ pub mod scrollable {
             animation,
         )))
     }
+
+    /// Stops any motion of the scrollable with the given [`Id`], including
+    /// one the user started.
+    ///
+    /// Chain it before an [`Animation::Instant`] scroll to jump without
+    /// keeping what a wheel notch has left to go.
+    pub fn stop<T>(id: impl Into<Id>) -> Task<T> {
+        task::effect(Action::widget(operation::scrollable::stop(id.into())))
+    }
 }
 
 /// Operations for widgets that contain text.

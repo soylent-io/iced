@@ -1825,6 +1825,10 @@ impl operation::Scrollable for State {
         State::scroll_by(self, offset, animation, bounds, content);
     }
 
+    fn stop(&mut self, bounds: Rectangle, content: Size) {
+        State::stop(self, bounds, content);
+    }
+
     fn translate_to(
         &mut self,
         translation: Vector,
@@ -3226,7 +3230,7 @@ impl State {
         if self.should_scroll_smoothly(animation) {
             self.animate_to(x, y, bounds, content, source);
         } else {
-            self.jump(x, y, bounds, content, source, animation != Animation::Stop);
+            self.jump(x, y, bounds, content, source);
         }
     }
 
@@ -3246,7 +3250,6 @@ impl State {
                 bounds,
                 content,
                 source,
-                animation != Animation::Stop,
             );
 
             return;
@@ -3267,10 +3270,8 @@ impl State {
     ///
     /// A glide moves along: a lane that scrolls by a delta (the wheel,
     /// `scroll_by`, a rail page) keeps what it had left to go, at most what
-    /// it added, and the glide keeps its source; any other lane stops.
-    /// Unless the jump does not keep the wheel (i.e. [`Animation::Stop`]):
-    /// then the glide stops, and an axis it has not moved keeps its snap. A
-    /// fling stops on the axes the jump moves; [`Animation::Stop`] stops it.
+    /// it added, and the glide keeps its source; any other lane stops. A
+    /// fling stops on the axes the jump moves. [`State::stop`] stops both.
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
@@ -3283,16 +3284,15 @@ impl State {
         bounds: Rectangle,
         content: Size,
         source: Source,
-        keeps_wheel: bool,
     ) {
         // Nothing to move: a fling goes on
-        if x.is_none() && y.is_none() && keeps_wheel && self.glide.is_none() {
+        if x.is_none() && y.is_none() && self.glide.is_none() {
             return;
         }
 
         let before = self.motion(bounds, content);
 
-        if keeps_wheel && let Some(mut glide) = self.glide {
+        if let Some(mut glide) = self.glide {
             for (axis, offset) in [(Axis::X, x), (Axis::Y, y)] {
                 let lane = glide.lane_mut(axis);
 
@@ -3335,8 +3335,29 @@ impl State {
             return;
         }
 
-        // A stopped glide keeps a snapped base on an axis it has not moved,
-        // like a settled one
+        if let Some(x) = x {
+            self.offset_x = x;
+        }
+
+        if let Some(y) = y {
+            self.offset_y = y;
+        }
+
+        // A fling goes on along the axes the jump does not move
+        let moved = self.position(bounds, content) - before.1;
+        self.stop_fling_on(moved.x != 0.0, moved.y != 0.0);
+        self.end_animation();
+
+        if self.motion(bounds, content) != before {
+            self.source = Some(source);
+        }
+    }
+
+    /// Stops the glide and the fling, including one a touch stopped, where
+    /// they are; an axis the glide has not moved keeps its snap.
+    fn stop(&mut self, bounds: Rectangle, content: Size) {
+        let before = self.motion(bounds, content);
+
         if let Some(glide) = self.glide {
             for axis in [Axis::X, Axis::Y] {
                 let lane = glide.lane(axis);
@@ -3347,26 +3368,10 @@ impl State {
             }
         }
 
-        if let Some(x) = x {
-            self.offset_x = x;
-        }
-
-        if let Some(y) = y {
-            self.offset_y = y;
-        }
-
-        if keeps_wheel {
-            // A fling goes on along the axes the jump does not move
-            let moved = self.position(bounds, content) - before.1;
-
-            self.stop_fling_on(moved.x != 0.0, moved.y != 0.0);
-            self.end_animation();
-        } else {
-            self.cancel();
-        }
+        self.cancel();
 
         if self.motion(bounds, content) != before {
-            self.source = Some(source);
+            self.source = Some(Source::Operation);
         }
     }
 
@@ -3397,14 +3402,7 @@ impl State {
             let x = axis(self.offset_x, delta.x, bounds.width, content.width);
             let y = axis(self.offset_y, delta.y, bounds.height, content.height);
 
-            self.jump(
-                x,
-                y,
-                bounds,
-                content,
-                Source::Operation,
-                animation != Animation::Stop,
-            );
+            self.jump(x, y, bounds, content, Source::Operation);
         }
     }
 
@@ -3413,7 +3411,7 @@ impl State {
     fn should_scroll_smoothly(&self, animation: Animation) -> bool {
         match animation {
             Animation::Auto => self.smooth_scroll,
-            Animation::Instant | Animation::Stop => false,
+            Animation::Instant => false,
             Animation::Smooth => true,
         }
     }

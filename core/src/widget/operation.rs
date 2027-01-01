@@ -145,13 +145,9 @@ pub enum Animation {
     ///
     /// A widget may keep an animation the user started (e.g. a scrollable
     /// keeps what a wheel notch has left to go, and a fling when it names
-    /// no axis).
+    /// no axis). To end it, stop the widget first (e.g. with
+    /// [`scrollable::stop`]).
     Instant,
-
-    /// Apply the change immediately, and stop any running animation,
-    /// including one the user started (e.g. a scrollable's wheel animation,
-    /// which [`Animation::Instant`] keeps).
-    Stop,
 
     /// Animate the change towards the new state.
     Smooth,

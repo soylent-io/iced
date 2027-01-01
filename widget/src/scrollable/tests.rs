@@ -1854,3 +1854,19 @@ fn a_vertical_scroll_keeps_a_horizontal_snap() {
 
     assert_eq!(ui.offset_of("list"), Vector::new(1_700.0, 50.0));
 }
+
+#[test]
+fn a_run_undone_in_place_is_reported_as_ended() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(5000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    ui.wheel(-1.0);
+    ui.wheel(1.0);
+    let _ = ui.settle(FRAME);
+
+    let scrolls = ui.scrolls("list");
+    let last = scrolls.last().expect("notified");
+    assert_eq!(last.target, None, "{scrolls:?}");
+    assert_eq!(last.viewport.absolute_offset().y, 5000.0);
+}

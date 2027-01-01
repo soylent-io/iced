@@ -1272,6 +1272,8 @@ struct State {
     last_notified: Option<Viewport>,
     /// The [`Source`] of the animation that was last reported, if any.
     notified_animation: Option<Source>,
+    /// Whether the animation that was last reported ended since.
+    notified_animation_ended: bool,
     last_scrolled: Option<Instant>,
     is_scrollbar_visible: bool,
     last_status: Option<Status>,
@@ -1756,6 +1758,7 @@ impl Default for State {
             keyboard_modifiers: keyboard::Modifiers::default(),
             last_notified: None,
             notified_animation: None,
+            notified_animation_ended: false,
             last_scrolled: None,
             is_scrollbar_visible: true,
             last_status: None,
@@ -2745,6 +2748,7 @@ impl State {
     fn end_animation(&mut self) {
         self.glide = None;
         self.last_frame = None;
+        self.notified_animation_ended |= self.notified_animation.is_some();
         self.notified_animation = None;
     }
 
@@ -2884,10 +2888,13 @@ impl State {
             content,
         };
 
-        // A new animation, or a new source of one, is reported before it moves
+        // A new animation, or a new source of one, is reported before it
+        // moves; an animation that ended, even in place, is reported too
         let animation = self.source.filter(|_| self.glide.is_some());
-        let is_new_animation = animation.is_some() && animation != self.notified_animation;
+        let is_new_animation = (animation.is_some() && animation != self.notified_animation)
+            || self.notified_animation_ended;
         self.notified_animation = animation;
+        self.notified_animation_ended = false;
 
         // Don't publish redundant viewports to shell
         if let Some(last_notified) = self.last_notified {

@@ -210,6 +210,10 @@ impl text::Editor for () {
         Size::ZERO
     }
 
+    fn revision(&self) -> u64 {
+        0
+    }
+
     fn fits(&self) -> bool {
         true
     }

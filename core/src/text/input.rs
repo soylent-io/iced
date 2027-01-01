@@ -222,10 +222,10 @@ impl<R: text::Renderer> Input<R> {
             return self.apply(update, shell);
         }
 
-        let before = self.value();
+        let before = self.editor.revision();
         let edit = self.apply(update, shell)?;
 
-        (edit.has_pasted || self.value() != before).then_some(edit)
+        (edit.has_pasted || self.editor.revision() != before).then_some(edit)
     }
 
     fn apply<Message>(

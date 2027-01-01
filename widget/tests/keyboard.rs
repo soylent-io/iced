@@ -194,6 +194,27 @@ fn typing_after_undoing_a_selected_insert_does_not_panic() {
 }
 
 #[test]
+fn deleting_at_the_edges_publishes_nothing() {
+    let mut simulator = focused("hello");
+    let _ = simulator.simulate([
+        press(keyboard::key::Named::Home, keyboard::Modifiers::empty()),
+        press(
+            keyboard::key::Named::Backspace,
+            keyboard::Modifiers::empty(),
+        ),
+        press(keyboard::key::Named::End, keyboard::Modifiers::empty()),
+        press(keyboard::key::Named::Delete, keyboard::Modifiers::empty()),
+    ]);
+    assert_eq!(simulator.drain().count(), 0);
+
+    let _ = simulator.simulate([press(
+        keyboard::key::Named::Backspace,
+        keyboard::Modifiers::empty(),
+    )]);
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("hell"));
+}
+
+#[test]
 fn undo_with_nothing_to_undo_publishes_nothing() {
     let mut simulator = focused("hello");
     let _ = simulator.simulate([

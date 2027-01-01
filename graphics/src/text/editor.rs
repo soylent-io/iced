@@ -19,6 +19,7 @@ struct Internal {
     editor: cosmic_text::Editor<'static>,
     selection: RwLock<Option<Selection>>,
     history: History,
+    revision: u64,
     font: Font,
     bounds: Size,
     alignment: Alignment,
@@ -478,6 +479,7 @@ impl editor::Editor for Editor {
                                 editor.set_selection(cosmic_text::Selection::None);
 
                                 let _ = editor.apply_change(&change);
+                                internal.revision += 1;
                             }
                         }
                     }
@@ -565,6 +567,7 @@ impl editor::Editor for Editor {
                 && !change.items.is_empty()
             {
                 internal.history.push(change);
+                internal.revision += 1;
             }
         });
     }
@@ -602,6 +605,10 @@ impl editor::Editor for Editor {
         let (bounds, _has_rtl) = text::measure(buffer_from_editor(&internal.editor));
 
         bounds * (1.0 / internal.hint_factor)
+    }
+
+    fn revision(&self) -> u64 {
+        self.internal().revision
     }
 
     fn fits(&self) -> bool {
@@ -767,6 +774,7 @@ impl editor::Editor for Editor {
             // The old selection and history point into the replaced text
             internal.editor.set_selection(cosmic_text::Selection::None);
             internal.history = History::new();
+            internal.revision += 1;
 
             let buffer = buffer_mut_from_editor(&mut internal.editor);
 
@@ -811,6 +819,7 @@ impl editor::Editor for Editor {
                 && !change.items.is_empty()
             {
                 internal.history.amend(change);
+                internal.revision += 1;
             }
 
             restore_cursor(editor, cursor, &mut font_system.raw);
@@ -940,6 +949,7 @@ impl Default for Internal {
             )),
             selection: RwLock::new(None),
             history: History::new(),
+            revision: 0,
             font: Font::default(),
             bounds: Size::ZERO,
             alignment: Alignment::Default,

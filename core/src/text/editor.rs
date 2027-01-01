@@ -59,6 +59,10 @@ pub trait Editor: Sized + Default {
     /// the [`Editor`].
     fn min_bounds(&self) -> Size;
 
+    /// Returns a counter that changes whenever the text of the [`Editor`]
+    /// changes.
+    fn revision(&self) -> u64;
+
     /// Returns whether all of the contents of the [`Editor`] are visible
     /// within its bounds, with nothing to scroll.
     fn fits(&self) -> bool;

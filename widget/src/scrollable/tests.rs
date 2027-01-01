@@ -2169,3 +2169,126 @@ fn a_pixel_scroll_across_does_not_stop_a_fling() {
 
     assert!(ui.offset() > before, "{} <= {before}", ui.offset());
 }
+
+#[test]
+fn a_notch_on_both_axes_settles_on_both() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(-1.0, -1.0);
+    assert!(reports_the_wheel(&ui));
+
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list"), Vector::new(NOTCH, NOTCH));
+}
+
+#[test]
+fn a_jump_on_one_axis_keeps_the_notch_of_the_other() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(-1.0, -1.0);
+    assert!(ui.frame(FRAME));
+    let scrolled = ui.offset_of("list");
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: Some(5000.0),
+            y: None,
+        },
+        Animation::Instant,
+    ));
+    let _ = ui.settle(FRAME);
+
+    let offset = ui.offset_of("list");
+    assert!(
+        (offset.x - (5000.0 + NOTCH - scrolled.x)).abs() < 0.01,
+        "{offset:?}"
+    );
+    assert_eq!(offset.y, NOTCH);
+}
+
+#[test]
+fn a_stop_on_one_axis_ends_the_notch_of_both() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.wheel_both(-1.0, -1.0);
+    assert!(ui.frame(FRAME));
+    let scrolled = ui.offset_of("list");
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: Some(500.0),
+            y: None,
+        },
+        Animation::Stop,
+    ));
+
+    assert_eq!(ui.settle(FRAME), 0);
+    assert_eq!(ui.offset_of("list"), Vector::new(500.0, scrolled.y));
+}
+
+#[test]
+fn a_jump_on_one_axis_stops_the_fling_only_there() {
+    let mut ui = Ui::new(grid(200_000, 200_000));
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: Some(100_000.0),
+            y: Some(100_000.0),
+        },
+        Animation::Instant,
+    ));
+    ui.flick(START, Vector::new(-20.0, -20.0));
+    assert!(ui.frame(FRAME));
+
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: Some(50_000.0),
+            y: None,
+        },
+        Animation::Instant,
+    ));
+    assert!(ui.frame(FRAME));
+
+    let moved = frame_step(&mut ui);
+    assert_eq!(moved.x, 0.0);
+    assert!(moved.y > 0.0, "{moved:?}");
+}
+
+#[test]
+fn a_smooth_scroll_to_on_both_axes_keeps_one_through_a_notch_on_the_other() {
+    let mut ui = Ui::new(grid(20_000, 20_000));
+    ui.operate(operation::scrollable::scroll_to(
+        "list".into(),
+        AbsoluteOffset {
+            x: Some(1000.0),
+            y: Some(1000.0),
+        },
+        Animation::Smooth,
+    ));
+    assert!(ui.frame(FRAME));
+
+    ui.wheel_both(0.0, -1.0);
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list"), Vector::new(1000.0, 1000.0 + NOTCH));
+}
+
+#[test]
+fn snaps_on_both_axes_follow_both_ends() {
+    let mut ui = Ui::new(grid(1_000, 1_000));
+    ui.operate(operation::scrollable::snap_to(
+        "list".into(),
+        RelativeOffset {
+            x: Some(1.0),
+            y: Some(1.0),
+        },
+        Animation::Instant,
+    ));
+    let _ = ui.settle(FRAME);
+
+    let mut ui = ui.rebuild(grid(2_000, 3_000));
+    let _ = ui.settle(FRAME);
+
+    assert_eq!(ui.offset_of("list"), Vector::new(1_700.0, 2_700.0));
+}

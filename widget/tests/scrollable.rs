@@ -1960,3 +1960,51 @@ fn on_scroll_action_can_scroll() {
     assert_eq!(offsets, vec![1000.0]);
     assert!(sources.into_iter().all(|source| source == Source::Action));
 }
+
+#[test]
+fn notch_back_near_the_top_turns_back_smoothly() {
+    let offsets = Rc::new(RefCell::new(Vec::new()));
+    let recorded = offsets.clone();
+    let mut simulator = simulate(element(20_000, 200).on_scroll(move |scroll: Scroll| {
+        recorded
+            .borrow_mut()
+            .push(scroll.viewport.absolute_offset().y);
+
+        Some(scroll)
+    }));
+    simulator.point_at(Point::new(500.0, 100.0));
+
+    let mut operation = operation::scrollable::scroll_to(
+        ELEMENT_ID,
+        AbsoluteOffset {
+            x: None,
+            y: Some(500.0),
+        },
+        operation::Animation::Instant,
+    );
+    simulator.operate(&mut operation);
+
+    let mut instant = Instant::now();
+    step_frames(&mut simulator, &mut instant, 1);
+
+    // Quickly up to the top, a few frames before it gets there
+    let _ = simulator.scroll(ScrollDelta::Lines { x: 0.0, y: 5.0 });
+
+    while offsets.borrow().last().is_none_or(|&offset| offset > 40.0) {
+        step_frames(&mut simulator, &mut instant, 1);
+    }
+
+    let turned = offsets.borrow().len();
+    let drawn = offsets.borrow()[turned - 1];
+
+    let _ = simulator.scroll(ScrollDelta::Lines { x: 0.0, y: -1.0 });
+    step_frames(&mut simulator, &mut instant, 60);
+
+    let offsets = offsets.borrow()[turned..].to_vec();
+
+    // It goes on from the last frame, neither back a frame nor ahead to the
+    // end, and turns back short of the top
+    assert!((offsets[0] - drawn).abs() < 40.0, "{drawn}: {offsets:?}");
+    assert!(offsets.iter().all(|&offset| offset > 0.0), "{offsets:?}");
+    assert_eq!(offsets.last(), Some(&px(1.0)), "{offsets:?}");
+}

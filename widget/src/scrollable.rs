@@ -1906,8 +1906,9 @@ impl State {
     ) {
         // The scroll is requested between frames; start the animation one
         // nominal frame early so that the first drawn frame already shows
-        // progress
-        let now = now - Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
+        // progress, but not before the last drawn one, which would jump back
+        let early = now - Duration::from_secs_f32(SMOOTH_SCROLL_FRAME_DELAY);
+        let now = self.last_frame.map_or(early, |frame| early.max(frame));
 
         let current = Point::new(
             self.offset_x.absolute(bounds.width, content.width),
@@ -1946,15 +1947,19 @@ impl State {
             return;
         }
 
-        self.retarget(target, now);
+        self.retarget(target, bounds, content, now);
     }
 
     /// Retargets the running segment towards `target`, from the current
     /// position and velocity, so that scrolling flows instead of restarting.
-    fn retarget(&mut self, target: Target, now: Instant) {
-        // Retarget the running segment from the current position, preserving
-        // the current velocity
-        let start = self.animated_position(now);
+    fn retarget(&mut self, target: Target, bounds: Rectangle, content: Size, now: Instant) {
+        // Retarget the running segment from the current position, within the
+        // edges, preserving the current velocity
+        let position = self.animated_position(now);
+        let start = Point::new(
+            Self::clamp_offset(position.x, bounds.width, content.width),
+            Self::clamp_offset(position.y, bounds.height, content.height),
+        );
         let velocity = self.animated_velocity(now);
         let new = Vector::new(
             target.destination.x - start.x,
@@ -1990,9 +1995,20 @@ impl State {
         }
 
         // Adjust the initial slope of the new segment so that it starts with
-        // the current velocity
-        let slope = (velocity * (duration / max_dimension))
-            .clamp(-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP);
+        // the current velocity, but goes past no edge
+        let (low, high) = [
+            (start.x, new.x, (content.width - bounds.width).max(0.0)),
+            (start.y, new.y, (content.height - bounds.height).max(0.0)),
+        ]
+        .into_iter()
+        .filter(|(_, distance, _)| distance.abs() >= 0.01)
+        .map(|(start, distance, end)| Self::slope_range(start, distance, end))
+        .fold(
+            (-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP),
+            |(low, high), range| (low.max(range.0), high.min(range.1)),
+        );
+
+        let slope = (velocity * (duration / max_dimension)).clamp(low, high);
 
         self.target = Some(target);
         self.segment = Segment {
@@ -2017,7 +2033,7 @@ impl State {
         // running; re-resolve the target, and retarget if it moved
         let resolved = Target::new(target.x, target.y, bounds, content);
         if resolved.destination != target.destination {
-            self.retarget(resolved, now);
+            self.retarget(resolved, bounds, content, now);
         }
 
         let Some(target) = self.target else {
@@ -2173,6 +2189,35 @@ impl State {
         let y_prime = 3.0 * y1 * os * (1.0 - 3.0 * s) + 3.0 * s * (2.0 - 3.0 * s) + 3.0 * s * s;
 
         y_prime / x_prime
+    }
+
+    /// The range of initial slopes that keep a segment from `start` over
+    /// `distance` within `[0, end]`.
+    ///
+    /// The curve is `y(s) = y1 a(s) + b(s)`, with `a, b >= 0`, so each `s`
+    /// bounds `y1` linearly; a few samples are enough to stay within a pixel.
+    fn slope_range(start: f32, distance: f32, end: f32) -> (f32, f32) {
+        // The progress that keeps the segment within the edges
+        let (low, high) = {
+            let (a, b) = (-start / distance, (end - start) / distance);
+
+            (a.min(b), a.max(b))
+        };
+
+        let mut range = (-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP);
+
+        for i in 1..32 {
+            let s = i as f32 / 32.0;
+            let os = 1.0 - s;
+            let a = 3.0 * SMOOTH_SCROLL_BEZIER_X1 * s * os * os;
+            let b = 3.0 * s * s * os + s * s * s;
+
+            range.0 = range.0.max((low - b) / a);
+            range.1 = range.1.min((high - b) / a);
+        }
+
+        // Both hold `0.0`: `y(s)` stays within `[0, 1]`
+        (range.0.min(0.0), range.1.max(0.0))
     }
 
     /// Solves `x(s) = time` for `s` in `[0, 1]`, for the smooth scrolling

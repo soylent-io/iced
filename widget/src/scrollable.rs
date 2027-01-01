@@ -2592,6 +2592,23 @@ impl State {
         }
     }
 
+    /// Stops the fling on the given axes.
+    fn stop_fling_on(&mut self, x: bool, y: bool) {
+        if let Some(fling) = &mut self.fling {
+            if x {
+                fling.velocity.x = 0.0;
+            }
+
+            if y {
+                fling.velocity.y = 0.0;
+            }
+
+            if fling.velocity == Vector::ZERO {
+                self.fling = None;
+            }
+        }
+    }
+
     /// Moves the fling, if any, forward to `now`.
     ///
     /// Returns `true` if there was a fling.
@@ -3156,9 +3173,9 @@ impl State {
     /// A glide moves along: a lane that scrolls by a delta (the wheel,
     /// `scroll_by`, a rail page) keeps what it had left to go, at most what
     /// it added, and the glide keeps its source; any other lane stops.
-    /// Unless the jump keeps the wheel (i.e. [`Animation::Stop`]): then the
-    /// glide stops, and an axis it has not moved keeps its snap. A fling
-    /// stops, unless the jump keeps the wheel and names no axis.
+    /// Unless the jump does not keep the wheel (i.e. [`Animation::Stop`]):
+    /// then the glide stops, and an axis it has not moved keeps its snap. A
+    /// fling stops on the axes the jump moves; [`Animation::Stop`] stops it.
     ///
     /// An application that follows the end of a growing list should stop
     /// snapping once [`Scroll`] reports the wheel, which happens as soon as
@@ -3242,7 +3259,23 @@ impl State {
             self.offset_y = y;
         }
 
-        self.cancel();
+        if keeps_wheel {
+            // A fling goes on along the axes the jump does not move
+            let moved = self.position(bounds, content) - before.1;
+
+            // A flick forgets the fling it stopped
+            if moved != Vector::ZERO
+                && let Interaction::TouchPending { stopped, .. }
+                | Interaction::TouchScrolling { stopped, .. } = &mut self.interaction
+            {
+                *stopped = None;
+            }
+
+            self.stop_fling_on(moved.x != 0.0, moved.y != 0.0);
+            self.end_animation();
+        } else {
+            self.cancel();
+        }
 
         if self.motion(bounds, content) != before {
             self.source = Some(source);

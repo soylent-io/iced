@@ -1723,3 +1723,16 @@ fn a_jump_that_moves_nothing_keeps_a_smooth_scroll_by() {
 
     assert!((ui.offset() - NOTCH).abs() < 0.01, "{}", ui.offset());
 }
+
+#[test]
+fn a_jump_in_place_keeps_a_fling() {
+    let mut ui = Ui::new(list(200_000));
+    ui.operate(scroll_to(100_000.0, Animation::Instant));
+    ui.flick(START, FLICK);
+    let _ = ui.frame(FRAME);
+
+    let offset = ui.offset();
+    ui.operate(scroll_to(offset, Animation::Instant));
+
+    assert!(!is_still(&mut ui));
+}

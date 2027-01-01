@@ -462,8 +462,25 @@ where
         {
             state.editor.input.overwrite(&self.selection);
             state.editor.selection = Some(self.selection.clone());
+            let hovered = state
+                .filtered_options
+                .get(state.hovered_option())
+                .map(T::to_string);
+
             state.filter(&self.state.options, &self.selection);
             state.version = self.state.version;
+
+            // Keep the hovered option where it moved, or hover the first
+            let index = hovered
+                .and_then(|hovered| {
+                    state
+                        .filtered_options
+                        .iter()
+                        .position(|option| option.to_string() == hovered)
+                })
+                .unwrap_or(0);
+
+            state.hovered_option = Some(index);
         }
     }
 

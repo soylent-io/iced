@@ -20,11 +20,16 @@ fn combo_on<'a>(
     state: &'a combo_box::State<String>,
     selection: &str,
 ) -> ComboBox<'a, String, String, Theme> {
-    ComboBox::new(state, "placeholder", Some(&selection.to_owned()), |option| option)
-        .id(ID)
-        .on_input(|value| value)
-        .on_open("opened".to_owned())
-        .on_close("closed".to_owned())
+    ComboBox::new(
+        state,
+        "placeholder",
+        Some(&selection.to_owned()),
+        |option| option,
+    )
+    .id(ID)
+    .on_input(|value| value)
+    .on_open("opened".to_owned())
+    .on_close("closed".to_owned())
 }
 
 fn fruits() -> combo_box::State<String> {
@@ -37,9 +42,9 @@ fn fruits() -> combo_box::State<String> {
 }
 
 fn redraw(simulator: &mut Simulator<'_, String, Theme, Renderer>) {
-    let _ = simulator.simulate([Event::Window(window::Event::RedrawRequested(
-        Instant::now(),
-    ))]);
+    let _ = simulator.simulate([Event::Window(
+        window::Event::RedrawRequested(Instant::now()),
+    )]);
 }
 
 #[test]
@@ -180,4 +185,24 @@ fn new_selection_keeps_typed_text() {
     redraw(&mut simulator);
 
     assert!(simulator.find("ap").is_ok());
+}
+
+#[test]
+fn blur_shows_the_selection() {
+    let state = fruits();
+    let combo = |state| {
+        ComboBox::new(state, "placeholder", Some(&"banana".to_owned()), |option| {
+            option
+        })
+        .id(ID)
+    };
+
+    let mut simulator: Simulator<'_, String, Theme, Renderer> = Simulator::new(combo(&state));
+    let _ = simulator.click(selector::id(Id::new(ID))).expect("Click");
+    let _ = simulator.typewrite("ap");
+
+    simulator.operate(&mut focusable::unfocus());
+    redraw(&mut simulator);
+
+    assert!(simulator.find("banana").is_ok());
 }

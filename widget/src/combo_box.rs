@@ -618,9 +618,9 @@ where
         // Checked after the keys, since Enter unfocuses
         if internal.is_focused.get() && !internal.editor.input.is_focused() {
             internal.is_focused.set(false);
+            internal.editor.input.overwrite(&self.selection);
 
             if let Some(on_close) = self.on_close.take() {
-                internal.editor.input.overwrite(&self.selection);
                 shell.publish(on_close);
             }
         }

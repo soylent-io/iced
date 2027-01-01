@@ -1960,3 +1960,65 @@ fn on_scroll_action_can_scroll() {
     assert_eq!(offsets, vec![1000.0]);
     assert!(sources.into_iter().all(|source| source == Source::Action));
 }
+
+/// Content of a fixed size, whatever the limits.
+struct Oversized(Size);
+
+impl Meta for Oversized {}
+
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Oversized {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.0.width), Length::Fixed(self.0.height))
+    }
+
+    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, _limits: &layout::Limits) {
+        tree.size = self.0;
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        _renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &core::renderer::Style,
+        _layout: Layout,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+    }
+}
+
+#[test]
+fn scrolling_across_a_vertical_scrollable_moves_nothing() {
+    for (delta, smooth) in [
+        (ScrollDelta::Pixels { x: -50.0, y: 0.0 }, true),
+        (ScrollDelta::Lines { x: -1.0, y: 0.0 }, true),
+        (ScrollDelta::Lines { x: -1.0, y: 0.0 }, false),
+    ] {
+        // Content wider than the viewport, without a horizontal scrollbar
+        let mut simulator = simulate(
+            Scrollable::new(Oversized(Size::new(3000.0, 3000.0)))
+                .width(1000)
+                .height(200)
+                .smooth_scroll(smooth)
+                .on_scroll(Some),
+        );
+        simulator.point_at(Point::new(500.0, 100.0));
+
+        let mut instant = Instant::now();
+        step_frames(&mut simulator, &mut instant, 1);
+
+        let _ = simulator.scroll(delta);
+        step_frames(&mut simulator, &mut instant, 60);
+
+        let offsets: Vec<f32> = simulator
+            .into_messages()
+            .map(|scroll| scroll.viewport.absolute_offset().x)
+            .collect();
+
+        assert!(
+            offsets.iter().all(|&x| x == 0.0),
+            "{delta:?}, {smooth}: {offsets:?}"
+        );
+    }
+}

@@ -350,19 +350,24 @@ impl Direction {
         }
     }
 
+    /// The given `delta` along the axes with a scrollbar, following their
+    /// alignment; an axis without one does not move.
     fn align(&self, delta: Vector) -> Vector {
-        let horizontal_alignment = self.horizontal().map(|p| p.alignment).unwrap_or_default();
-
-        let vertical_alignment = self.vertical().map(|p| p.alignment).unwrap_or_default();
-
-        let align = |alignment: Anchor, delta: f32| match alignment {
-            Anchor::Start => delta,
-            Anchor::End => -delta,
+        let align = |scrollbar: Option<&Scrollbar>, delta: f32| match scrollbar {
+            Some(Scrollbar {
+                alignment: Anchor::Start,
+                ..
+            }) => delta,
+            Some(Scrollbar {
+                alignment: Anchor::End,
+                ..
+            }) => -delta,
+            None => 0.0,
         };
 
         Vector::new(
-            align(horizontal_alignment, delta.x),
-            align(vertical_alignment, delta.y),
+            align(self.horizontal(), delta.x),
+            align(self.vertical(), delta.y),
         )
     }
 }

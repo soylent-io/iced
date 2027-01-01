@@ -233,28 +233,38 @@ impl editor::Editor for Editor {
     fn cursor(&self) -> Cursor {
         let editor = &self.internal().editor;
 
-        let position = {
-            let cursor = editor.cursor();
+        let to_position = |cursor: cosmic_text::Cursor| Position {
+            line: cursor.line,
+            index: cursor.index,
+        };
 
-            Position {
-                line: cursor.line,
-                index: cursor.index,
+        let cursor = editor.cursor();
+
+        match editor.selection() {
+            cosmic_text::Selection::None => Cursor {
+                position: to_position(cursor),
+                selection: None,
+            },
+            cosmic_text::Selection::Normal(anchor) => Cursor {
+                position: to_position(cursor),
+                selection: Some(to_position(anchor)),
+            },
+            // Word and line selections grow from the anchor: report what is
+            // selected, not the raw anchor
+            cosmic_text::Selection::Line(anchor) | cosmic_text::Selection::Word(anchor) => {
+                let (start, end) = editor.selection_bounds().unwrap_or((cursor, cursor));
+
+                let (position, selection) = if cursor < anchor {
+                    (start, end)
+                } else {
+                    (end, start)
+                };
+
+                Cursor {
+                    position: to_position(position),
+                    selection: Some(to_position(selection)),
+                }
             }
-        };
-
-        let selection = match editor.selection() {
-            cosmic_text::Selection::None => None,
-            cosmic_text::Selection::Normal(cursor)
-            | cosmic_text::Selection::Line(cursor)
-            | cosmic_text::Selection::Word(cursor) => Some(Position {
-                line: cursor.line,
-                index: cursor.index,
-            }),
-        };
-
-        Cursor {
-            position,
-            selection,
         }
     }
 

@@ -460,9 +460,13 @@ where
         if state.version != self.state.version
             || state.editor.selection.as_deref() != Some(&self.selection)
         {
-            state.editor.input.overwrite(&self.selection);
+            // Typed text stays; a blur shows the selection
+            if !state.editor.input.is_focused() {
+                state.editor.input.overwrite(&self.selection);
+            }
+
             state.editor.selection = Some(self.selection.clone());
-            state.filter(&self.state.options, &self.selection);
+            state.filter(&self.state.options, &state.editor.input.value());
             state.version = self.state.version;
         }
     }

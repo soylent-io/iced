@@ -2418,9 +2418,8 @@ impl State {
         let velocity = glide.velocity_at(now);
 
         // Each lane starts from where it is, within the edges, and at its
-        // velocity; none into an edge
+        // velocity
         let mut distance = Vector::ZERO;
-        let mut speed = Vector::ZERO;
 
         for axis in [Axis::X, Axis::Y] {
             let (viewport, length) = (axis.length(bounds), axis.length(content));
@@ -2429,21 +2428,15 @@ impl State {
             let current = axis.get(position);
             let absolute = origin + current;
             let within = Self::clamp_offset(absolute, viewport, length);
-            let end = (length - viewport).max(0.0);
-            let velocity = axis.get(velocity);
 
             lane.start = if within == absolute {
                 current
             } else {
                 within - origin
             };
-            lane.end = lane.rest;
-
-            let is_into_edge =
-                (within <= 0.0 && velocity < 0.0) || (within >= end && velocity > 0.0);
+            lane.end = lane.destination(viewport, length) - origin;
 
             *axis.get_mut(&mut distance) = lane.end - lane.start;
-            *axis.get_mut(&mut speed) = if is_into_edge { 0.0 } else { velocity };
         }
 
         // The signed dimension with the largest magnitude, like Chromium's
@@ -2453,14 +2446,14 @@ impl State {
             Axis::Y
         };
         let max_dimension = major.get(distance);
-        let velocity = major.get(speed);
+        let major_velocity = major.get(velocity);
 
         // The new duration, bounded so that a small delta added at high
         // velocity does not "rubber band"; a bound with the wrong sign means
         // the new delta is against the current motion, and does not apply
         let mut duration = Self::smooth_scroll_duration(max_dimension.abs());
-        if velocity.abs() > 0.01 {
-            let bound = SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND * max_dimension / velocity;
+        if major_velocity.abs() > 0.01 {
+            let bound = SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND * max_dimension / major_velocity;
 
             if bound > 0.0 {
                 duration = duration.min(bound);
@@ -2476,18 +2469,26 @@ impl State {
         }
 
         // Adjust the initial slope of each lane so that it starts with its
-        // velocity; a minor lane no more steeply than the major one can
+        // velocity; a minor lane no more steeply than the major one can, and
+        // none past an edge
         for axis in [Axis::X, Axis::Y] {
+            let (viewport, length) = (axis.length(bounds), axis.length(content));
             let lane = glide.lane_mut(axis);
             let distance = axis.get(distance);
 
             lane.slope = if distance.abs() < 0.01 {
                 0.0
             } else {
-                (axis.get(speed) * (duration / distance)).clamp(
-                    -SMOOTH_SCROLL_SLOPE_CLAMP,
-                    SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND,
-                )
+                let start = lane.origin(viewport, length) + lane.start;
+                let end = (length - viewport).max(0.0);
+                let (low, high) = Self::slope_range(start, distance, end);
+
+                (axis.get(velocity) * (duration / distance))
+                    .clamp(
+                        -SMOOTH_SCROLL_SLOPE_CLAMP,
+                        SMOOTH_SCROLL_RETARGET_VELOCITY_BOUND,
+                    )
+                    .clamp(low, high)
             };
         }
 
@@ -2875,6 +2876,35 @@ impl State {
         let y_prime = 3.0 * y1 * os * (1.0 - 3.0 * s) + 3.0 * s * (2.0 - 3.0 * s) + 3.0 * s * s;
 
         y_prime / x_prime
+    }
+
+    /// The range of initial slopes that keep a segment from `start` over
+    /// `distance` within `[0, end]`.
+    ///
+    /// The curve is `y(s) = y1 a(s) + b(s)`, with `a, b >= 0`, so each `s`
+    /// bounds `y1` linearly; a few samples are enough to stay within a pixel.
+    fn slope_range(start: f32, distance: f32, end: f32) -> (f32, f32) {
+        // The progress that keeps the segment within the edges
+        let (low, high) = {
+            let (a, b) = (-start / distance, (end - start) / distance);
+
+            (a.min(b), a.max(b))
+        };
+
+        let mut range = (-SMOOTH_SCROLL_SLOPE_CLAMP, SMOOTH_SCROLL_SLOPE_CLAMP);
+
+        for i in 1..32 {
+            let s = i as f32 / 32.0;
+            let os = 1.0 - s;
+            let a = 3.0 * SMOOTH_SCROLL_BEZIER_X1 * s * os * os;
+            let b = 3.0 * s * s * os + s * s * s;
+
+            range.0 = range.0.max((low - b) / a);
+            range.1 = range.1.min((high - b) / a);
+        }
+
+        // Both hold `0.0`: `y(s)` stays within `[0, 1]`
+        (range.0.min(0.0), range.1.max(0.0))
     }
 
     /// Solves `x(s) = time` for `s` in `[0, 1]`, for the smooth scrolling

@@ -2082,3 +2082,22 @@ fn a_notch_right_after_a_frame_goes_on_from_it() {
         ui.offset()
     );
 }
+
+#[test]
+fn a_notch_back_near_the_top_does_not_stall_there() {
+    let mut ui = rushing_to_the_top();
+
+    ui.wheel(-1.0);
+    ui.messages.clear();
+    let _ = ui.settle(FRAME);
+
+    let offsets: Vec<f32> = ui
+        .scrolls("list")
+        .iter()
+        .map(|scroll| scroll.viewport.absolute_offset().y)
+        .collect();
+
+    // It turns back short of the top, instead of waiting there
+    assert!(offsets.iter().all(|&offset| offset > 0.0), "{offsets:?}");
+    assert_eq!(offsets.last(), Some(&NOTCH));
+}

@@ -1960,3 +1960,46 @@ fn on_scroll_action_can_scroll() {
     assert_eq!(offsets, vec![1000.0]);
     assert!(sources.into_iter().all(|source| source == Source::Action));
 }
+
+/// Snaps the [`element_xy`] to its right end, at once.
+fn snap_to_right_end(simulator: &mut Simulator<'_, Scroll>) {
+    let mut operation = operation::scrollable::snap_to(
+        ELEMENT_ID,
+        RelativeOffset {
+            x: Some(1.0),
+            y: None,
+        },
+        operation::Animation::Instant,
+    );
+
+    simulator.operate(&mut operation);
+}
+
+#[test]
+fn vertical_scrolling_keeps_a_horizontal_snap() {
+    for delta in [
+        ScrollDelta::Pixels { x: 0.0, y: -50.0 },
+        ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    ] {
+        let mut simulator = simulate(element_xy(2000, 3000));
+        simulator.point_at(Point::new(500.0, 100.0));
+        snap_to_right_end(&mut simulator);
+
+        let mut instant = Instant::now();
+        step_frames(&mut simulator, &mut instant, 2);
+
+        let _ = simulator.scroll(delta);
+        step_frames(&mut simulator, &mut instant, 60);
+
+        // The horizontal snap follows the new right edge
+        simulator = simulator.rebuild(element_xy(3000, 3000));
+        step_frames(&mut simulator, &mut instant, 2);
+
+        let offsets: Vec<f32> = simulator
+            .into_messages()
+            .map(|scroll| scroll.viewport.absolute_offset().x)
+            .collect();
+
+        assert_eq!(offsets.last(), Some(&1976.0), "{delta:?}: {offsets:?}");
+    }
+}

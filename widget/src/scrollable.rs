@@ -1499,15 +1499,6 @@ impl Target {
 
         Self { x, y, destination }
     }
-
-    /// A [`Target`] that settles at the given absolute `destination`.
-    fn absolute(destination: Vector) -> Self {
-        Self {
-            x: Offset::Absolute(destination.x),
-            y: Offset::Absolute(destination.y),
-            destination,
-        }
-    }
 }
 
 /// The source of a scroll notification.
@@ -1835,14 +1826,15 @@ impl State {
     fn scroll(&mut self, delta: Vector<f32>, bounds: Rectangle, content: Size) {
         self.cancel();
 
-        if bounds.height < content.height {
+        // An axis the delta does not move keeps its offset, e.g. a snap
+        if delta.y != 0.0 && bounds.height < content.height {
             self.offset_y = Offset::Absolute(
                 (self.offset_y.absolute(bounds.height, content.height) + delta.y)
                     .clamp(0.0, content.height - bounds.height),
             );
         }
 
-        if bounds.width < content.width {
+        if delta.x != 0.0 && bounds.width < content.width {
             self.offset_x = Offset::Absolute(
                 (self.offset_x.absolute(bounds.width, content.width) + delta.x)
                     .clamp(0.0, content.width - bounds.width),
@@ -1884,7 +1876,20 @@ impl State {
             ),
         };
 
-        self.scroll_smoothly_to(Target::absolute(target), bounds, content, now);
+        // An axis the delta does not move keeps where it heads, e.g. a snap
+        let axis = |delta: f32, destination: f32, heading: Option<Offset>, current: Offset| {
+            if delta == 0.0 {
+                heading.unwrap_or(current)
+            } else {
+                Offset::Absolute(destination)
+            }
+        };
+
+        let heading = self.target;
+        let x = axis(delta.x, target.x, heading.map(|t| t.x), self.offset_x);
+        let y = axis(delta.y, target.y, heading.map(|t| t.y), self.offset_y);
+
+        self.scroll_smoothly_to(Target::new(x, y, bounds, content), bounds, content, now);
     }
 
     /// Scrolls smoothly to the given `target`.

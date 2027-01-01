@@ -317,6 +317,33 @@ where
         self.menu_class = class.into();
         self
     }
+
+    /// Resets a newly focused [`ComboBox`] and sends `on_open`.
+    fn open<R: text::Renderer>(
+        &mut self,
+        internal: &mut Internal<T, R>,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        if internal.editor.is_focused || !internal.editor.input.is_focused() {
+            return;
+        }
+
+        internal.editor.input.overwrite("");
+        internal.filtered_options = self.state.options.clone();
+        internal.editor.is_focused = true;
+
+        if let Some(on_option_hovered) = &mut self.on_option_hovered {
+            let hovered_option = internal.hovered_option.unwrap_or(0);
+
+            if let Some(option) = internal.filtered_options.get(hovered_option) {
+                shell.publish(on_option_hovered(option.clone()));
+            }
+        }
+
+        if let Some(on_open) = self.on_open.take() {
+            shell.publish(on_open);
+        }
+    }
 }
 
 /// The local state of a [`ComboBox`].
@@ -396,6 +423,9 @@ impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
 struct Editor<R: text::Renderer> {
     input: text::Input<R>,
     selection: Option<String>,
+    /// The focus as `update` last saw it, so a change made by an
+    /// operation is handled too.
+    is_focused: bool,
 }
 
 impl<T, Message, Theme> widget::Meta for ComboBox<'_, T, Message, Theme> where Theme: Catalog {}
@@ -445,6 +475,7 @@ where
             editor: Editor {
                 input: text::Input::new(),
                 selection: None,
+                is_focused: false,
             },
             menu: menu::State::new(),
             filtered_options: Vec::new(),
@@ -479,7 +510,8 @@ where
     ) {
         let internal = tree.state.downcast_mut::<Internal<T, Renderer>>();
 
-        let was_focused = internal.editor.input.is_focused();
+        // An operation may have focused it, before this event edits
+        self.open(internal, shell);
 
         let edit = internal.editor.input.update::<Message>(
             event,
@@ -499,101 +531,85 @@ where
             internal.filter(&self.state.options, &value);
         }
 
-        let is_focused = internal.editor.input.is_focused();
+        self.open(internal, shell);
 
-        if is_focused {
-            if !was_focused {
-                internal.editor.input.overwrite("");
-                internal.filtered_options = self.state.options.clone();
-
-                if let Some(on_option_hovered) = &mut self.on_option_hovered {
-                    let hovered_option = internal.hovered_option.unwrap_or(0);
-
-                    if let Some(option) = internal.filtered_options.get(hovered_option) {
-                        shell.publish(on_option_hovered(option.clone()));
-                    }
-                }
-            }
-
-            if let Event::Keyboard(keyboard::Event::KeyPressed {
+        if internal.editor.input.is_focused()
+            && let Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(named_key),
                 modifiers,
                 ..
             }) = event
-            {
-                match (named_key, modifiers.shift()) {
-                    (key::Named::Enter, _) => {
-                        if let Some(option) = internal
-                            .filtered_options
-                            .get(internal.hovered_option())
-                            .cloned()
-                        {
-                            internal.menu = menu::State::default();
-                            internal.editor.selection = None;
-                            internal.editor.input.overwrite("");
-                            internal.editor.input.unfocus();
+        {
+            match (named_key, modifiers.shift()) {
+                (key::Named::Enter, _) => {
+                    if let Some(option) = internal
+                        .filtered_options
+                        .get(internal.hovered_option())
+                        .cloned()
+                    {
+                        internal.menu = menu::State::default();
+                        internal.editor.selection = None;
+                        internal.editor.input.overwrite("");
+                        internal.editor.input.unfocus();
 
-                            shell.publish((self.on_selected)(option));
-                        }
-
-                        shell.capture_event();
-                        shell.request_redraw();
+                        shell.publish((self.on_selected)(option));
                     }
-                    (key::Named::ArrowUp, _) | (key::Named::Tab, true) => {
-                        let index = internal.hovered_option();
 
-                        internal.hovered_option = Some(if index == 0 {
-                            internal.filtered_options.len().saturating_sub(1)
-                        } else {
-                            index.saturating_sub(1)
-                        });
-
-                        if let Some(on_option_hovered) = &mut self.on_option_hovered
-                            && let Some(option) = internal
-                                .hovered_option
-                                .and_then(|index| internal.filtered_options.get(index))
-                        {
-                            shell.publish((on_option_hovered)(option.clone()));
-                        }
-
-                        shell.capture_event();
-                        shell.request_redraw();
-                    }
-                    (key::Named::ArrowDown, _) | (key::Named::Tab, false) => {
-                        let index = internal.hovered_option();
-
-                        internal.hovered_option = Some(
-                            if index >= internal.filtered_options.len().saturating_sub(1) {
-                                0
-                            } else {
-                                index
-                                    .saturating_add(1)
-                                    .min(internal.filtered_options.len().saturating_sub(1))
-                            },
-                        );
-
-                        if let Some(on_option_hovered) = &mut self.on_option_hovered
-                            && let Some(option) = internal
-                                .hovered_option
-                                .and_then(|index| internal.filtered_options.get(index))
-                        {
-                            shell.publish((on_option_hovered)(option.clone()));
-                        }
-
-                        shell.capture_event();
-                        shell.request_redraw();
-                    }
-                    _ => {}
+                    shell.capture_event();
+                    shell.request_redraw();
                 }
+                (key::Named::ArrowUp, _) | (key::Named::Tab, true) => {
+                    let index = internal.hovered_option();
+
+                    internal.hovered_option = Some(if index == 0 {
+                        internal.filtered_options.len().saturating_sub(1)
+                    } else {
+                        index.saturating_sub(1)
+                    });
+
+                    if let Some(on_option_hovered) = &mut self.on_option_hovered
+                        && let Some(option) = internal
+                            .hovered_option
+                            .and_then(|index| internal.filtered_options.get(index))
+                    {
+                        shell.publish((on_option_hovered)(option.clone()));
+                    }
+
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+                (key::Named::ArrowDown, _) | (key::Named::Tab, false) => {
+                    let index = internal.hovered_option();
+
+                    internal.hovered_option = Some(
+                        if index >= internal.filtered_options.len().saturating_sub(1) {
+                            0
+                        } else {
+                            index
+                                .saturating_add(1)
+                                .min(internal.filtered_options.len().saturating_sub(1))
+                        },
+                    );
+
+                    if let Some(on_option_hovered) = &mut self.on_option_hovered
+                        && let Some(option) = internal
+                            .hovered_option
+                            .and_then(|index| internal.filtered_options.get(index))
+                    {
+                        shell.publish((on_option_hovered)(option.clone()));
+                    }
+
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+                _ => {}
             }
         }
 
-        if was_focused != is_focused {
-            if is_focused {
-                if let Some(on_open) = self.on_open.take() {
-                    shell.publish(on_open);
-                }
-            } else if let Some(on_close) = self.on_close.take() {
+        if internal.editor.is_focused && !internal.editor.input.is_focused() {
+            internal.editor.is_focused = false;
+
+            if let Some(on_close) = self.on_close.take() {
                 internal.editor.input.overwrite(&self.selection);
                 shell.publish(on_close);
             }
@@ -691,9 +707,9 @@ where
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
         let internal = tree.state.downcast_mut::<Internal<T, Renderer>>();
-        let is_focused = internal.editor.input.is_focused();
 
-        if is_focused {
+        // Shown once `update` has handled the focus gain
+        if internal.editor.is_focused && internal.editor.input.is_focused() {
             if internal.filtered_options.is_empty() {
                 Vec::new()
             } else {
@@ -709,6 +725,7 @@ where
                         internal.editor.selection = None;
                         internal.editor.input.overwrite("");
                         internal.editor.input.unfocus();
+                        internal.editor.is_focused = false;
 
                         (self.on_selected)(selection)
                     },

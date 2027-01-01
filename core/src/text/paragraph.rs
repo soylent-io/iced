@@ -5,6 +5,15 @@ use crate::text::{
 };
 use crate::{Font, Pixels, Point, Rectangle, Size};
 
+/// The underline and strikethrough of a [`Span`] on one line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Decoration {
+    /// The bounds of the underline.
+    pub underline: Rectangle,
+    /// The bounds of the strikethrough.
+    pub strikethrough: Rectangle,
+}
+
 /// A text paragraph.
 pub trait Paragraph: Sized + Default {
     /// Creates a new [`Paragraph`] laid out with the given [`Text`].
@@ -72,6 +81,10 @@ pub trait Paragraph: Sized + Default {
     /// Returns all bounds for the provided [`Span`] index of the [`Paragraph`].
     /// A [`Span`] can have multiple bounds for each line it's on.
     fn span_bounds(&self, index: usize) -> Vec<Rectangle>;
+
+    /// Returns the [`Decoration`] of the [`Span`] with the given index, one
+    /// per line it's on, placed with the metrics of its font.
+    fn span_decorations(&self, index: usize) -> Vec<Decoration>;
 
     /// Selects the text between the given positions.
     ///

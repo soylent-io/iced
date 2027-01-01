@@ -342,41 +342,24 @@ where
             let is_hovered_link = self.on_link_click.is_some() && Some(index) == self.hovered_link;
 
             if span.underline || span.strikethrough || is_hovered_link {
-                let regions = state.paragraph.span_bounds(index);
-                let size = span.size.or(self.size).unwrap_or(renderer.text_size());
-
+                let decorations = state.paragraph.span_decorations(index);
                 let color = span.color.or(style.color).unwrap_or(defaults.text_color);
 
-                // The regions span the font's ink, from its ascent to its
-                // descent; the descent of common fonts is about a fifth of
-                // the size
-                let baseline = |bounds: &Rectangle| {
-                    Point::new(bounds.x, bounds.y + bounds.height - size.0 * 0.2) + translation
-                };
-
-                if span.underline || is_hovered_link {
-                    for bounds in &regions {
+                for decoration in &decorations {
+                    if span.underline || is_hovered_link {
                         renderer.fill_quad(
                             renderer::Quad {
-                                bounds: Rectangle::new(
-                                    baseline(bounds) + Vector::new(0.0, 1.0),
-                                    Size::new(bounds.width, 1.0),
-                                ),
+                                bounds: decoration.underline + translation,
                                 ..Default::default()
                             },
                             color,
                         );
                     }
-                }
 
-                if span.strikethrough {
-                    for bounds in &regions {
+                    if span.strikethrough {
                         renderer.fill_quad(
                             renderer::Quad {
-                                bounds: Rectangle::new(
-                                    baseline(bounds) - Vector::new(0.0, size.0 * 0.3),
-                                    Size::new(bounds.width, 1.0),
-                                ),
+                                bounds: decoration.strikethrough + translation,
                                 ..Default::default()
                             },
                             color,

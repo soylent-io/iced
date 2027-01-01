@@ -231,6 +231,29 @@ fn new_options_follow_the_hovered_option() {
 }
 
 #[test]
+fn new_options_hover_their_first_unless_one_was_chosen() {
+    let first = combo_box::State::new(vec![
+        "a-1".to_owned(),
+        "other-lite".to_owned(),
+        "other".to_owned(),
+    ]);
+    let second = combo_box::State::new(vec![
+        "other".to_owned(),
+        "other-lite".to_owned(),
+        "a-1".to_owned(),
+    ]);
+
+    let mut simulator = opened(combo(&first));
+    let _ = simulator.typewrite("other");
+
+    // The app puts its best match first on input
+    let mut simulator = simulator.rebuild(combo(&second));
+    let _ = simulator.tap_key(keyboard::key::Named::Enter);
+
+    assert_eq!(simulator.into_messages().last().as_deref(), Some("other"));
+}
+
+#[test]
 fn new_options_without_the_hovered_option_hover_the_first() {
     let first = fruits();
     let second = combo_box::State::new(vec!["apple".to_owned(), "cherry".to_owned()]);

@@ -394,6 +394,8 @@ struct Internal<T, R: text::Renderer> {
     editor: Editor<R>,
     menu: menu::State,
     hovered_option: Option<usize>,
+    /// The hovered option, while it is the default one nobody chose.
+    default_hover: Option<usize>,
     option_matchers: Vec<String>,
     filtered_options: Vec<T>,
     version: u64,
@@ -413,6 +415,7 @@ impl<T: Display + Clone, R: text::Renderer> Internal<T, R> {
         shell: &mut Shell<'_, Message>,
     ) {
         self.hovered_option = Some(0);
+        self.default_hover = Some(0);
 
         if let Some(on_option_hovered) = on_option_hovered
             && let Some(option) = self.filtered_options.first()
@@ -499,6 +502,7 @@ where
             filtered_options: Vec::new(),
             option_matchers: Vec::new(),
             hovered_option: Some(0),
+            default_hover: Some(0),
             version: 0,
         })
     }
@@ -522,24 +526,28 @@ where
             state.version = self.state.version;
 
             if state.editor.input.is_focused() {
-                let hovered = state
-                    .filtered_options
-                    .get(state.hovered_option())
-                    .map(T::to_string);
+                // Only a chosen option is kept; a default one is the first
+                let chosen = (state.hovered_option != state.default_hover)
+                    .then(|| {
+                        state
+                            .filtered_options
+                            .get(state.hovered_option())
+                            .map(T::to_string)
+                    })
+                    .flatten();
 
                 state.filter(&self.state.options, &state.editor.input.value());
 
-                // Keep the hovered option where it moved, or hover the first
-                let index = hovered
-                    .and_then(|hovered| {
-                        state
-                            .filtered_options
-                            .iter()
-                            .position(|option| option.to_string() == hovered)
-                    })
-                    .unwrap_or(0);
+                // Keep the chosen option where it moved, or hover the first
+                let index = chosen.and_then(|chosen| {
+                    state
+                        .filtered_options
+                        .iter()
+                        .position(|option| option.to_string() == chosen)
+                });
 
-                state.hovered_option = Some(index);
+                state.hovered_option = Some(index.unwrap_or(0));
+                state.default_hover = if index.is_some() { None } else { Some(0) };
             }
         }
     }
@@ -605,6 +613,7 @@ where
                 (key::Named::ArrowUp, _) | (key::Named::Tab, true) => {
                     let index = internal.hovered_option();
 
+                    internal.default_hover = None;
                     internal.hovered_option = Some(if index == 0 {
                         internal.filtered_options.len().saturating_sub(1)
                     } else {
@@ -625,6 +634,7 @@ where
                 (key::Named::ArrowDown, _) | (key::Named::Tab, false) => {
                     let index = internal.hovered_option();
 
+                    internal.default_hover = None;
                     internal.hovered_option = Some(
                         if index >= internal.filtered_options.len().saturating_sub(1) {
                             0

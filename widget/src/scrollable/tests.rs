@@ -1957,7 +1957,7 @@ fn a_jump_at_the_end_of_a_notch_keeps_a_carried_snap() {
 
 #[test]
 fn a_jump_across_a_nearly_done_notch_keeps_a_carried_snap() {
-    let mut ui = notched_up_at_the_end();
+    let ui = notched_up_at_the_end();
     let mut ui = ui.rebuild(grid(1_000, 20_000));
 
     // Deep in the notch's ease-out, the app snaps to the end
@@ -1985,4 +1985,25 @@ fn a_jump_across_a_nearly_done_notch_keeps_a_carried_snap() {
     let _ = ui.settle(FRAME);
 
     assert_eq!(ui.offset_of("list"), Vector::new(100.0, END + 1000.0));
+}
+
+#[test]
+fn a_notch_past_a_shrunk_end_moves_on_at_once() {
+    let mut ui = Ui::new(list(20_000));
+    ui.operate(scroll_to(1000.0, Animation::Instant));
+    let _ = ui.settle(FRAME);
+
+    ui.wheel(1.0);
+    assert!(ui.frame(FRAME));
+
+    // The end moves above the notch, which still heads below it
+    let mut ui = ui.rebuild(list(1_250));
+    assert!(ui.frame(FRAME));
+    let first = ui.offset();
+    assert!(ui.frame(FRAME));
+
+    assert!(ui.offset() < first, "{} >= {first}", ui.offset());
+
+    let _ = ui.settle(FRAME);
+    assert_eq!(ui.offset(), 1000.0 - NOTCH);
 }

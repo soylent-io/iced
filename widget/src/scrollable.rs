@@ -1353,7 +1353,8 @@ impl Glide {
 /// An axis of a [`Glide`].
 #[derive(Debug, Clone, Copy)]
 struct Lane {
-    /// The offset the lane is relative to; a jump moves it.
+    /// The offset the lane is relative to; a jump moves it. An absolute one
+    /// is within the content when set, and stays put as the content shrinks.
     base: Offset,
     /// Where the segment starts, in pixels from the base.
     start: f32,
@@ -1399,7 +1400,10 @@ impl Lane {
 
     /// The absolute offset of the base.
     fn origin(&self, viewport: f32, content: f32) -> f32 {
-        self.base.absolute(viewport, content)
+        match self.base {
+            Offset::Absolute(offset) => offset,
+            Offset::Relative(_) => self.base.absolute(viewport, content),
+        }
     }
 
     /// Where the lane heads, in absolute offsets.
@@ -1842,6 +1846,14 @@ impl Offset {
     /// Returns whether this offset is snapped, i.e. relative.
     pub fn is_snapped(self) -> bool {
         matches!(self, Offset::Relative(_))
+    }
+
+    /// This offset, with an absolute one within the content.
+    fn within(self, viewport: f32, content: f32) -> Self {
+        match self {
+            Offset::Absolute(_) => Offset::Absolute(self.absolute(viewport, content)),
+            Offset::Relative(_) => self,
+        }
     }
 
     fn absolute(self, viewport: f32, content: f32) -> f32 {
@@ -2290,7 +2302,7 @@ impl State {
             return;
         }
 
-        let mut glide = self.glide_or_rest(now);
+        let mut glide = self.glide_or_rest(bounds, content, now);
 
         for axis in [Axis::X, Axis::Y] {
             let (viewport, length) = (axis.length(bounds), axis.length(content));
@@ -2325,7 +2337,7 @@ impl State {
                 return;
             }
 
-            let mut glide = state.glide_or_rest(now());
+            let mut glide = state.glide_or_rest(bounds, content, now());
 
             for (axis, offset) in [(Axis::X, x), (Axis::Y, y)] {
                 let Some(offset) = offset else {
@@ -2336,7 +2348,7 @@ impl State {
                 let lane = glide.lane_mut(axis);
                 let shift = lane.origin(viewport, length) - offset.absolute(viewport, length);
 
-                lane.rebase(offset, shift);
+                lane.rebase(offset.within(viewport, length), shift);
                 lane.rest = 0.0;
                 lane.is_delta = false;
             }
@@ -2346,9 +2358,14 @@ impl State {
     }
 
     /// The running glide, or one at rest at the current offsets.
-    fn glide_or_rest(&self, now: Instant) -> Glide {
-        self.glide
-            .unwrap_or_else(|| Glide::at(self.offset_x, self.offset_y, now))
+    fn glide_or_rest(&self, bounds: Rectangle, content: Size, now: Instant) -> Glide {
+        self.glide.unwrap_or_else(|| {
+            Glide::at(
+                self.offset_x.within(bounds.width, content.width),
+                self.offset_y.within(bounds.height, content.height),
+                now,
+            )
+        })
     }
 
     /// Runs `glide`, stopping any fling; its segment restarts unless it
@@ -2497,6 +2514,28 @@ impl State {
         if self.destination(bounds, content) == Some(self.drawn_position(bounds, content)) {
             self.settle(bounds, content);
             return false;
+        }
+
+        // Past an edge that moved towards where it rests, it goes on from
+        // the edge instead of waiting there
+        let is_past_edge = [Axis::X, Axis::Y].into_iter().any(|axis| {
+            let (viewport, length) = (axis.length(bounds), axis.length(content));
+            let absolute = glide.lane(axis).origin(viewport, length) + axis.get(position);
+
+            Self::clamp_offset(absolute, viewport, length) != absolute
+        });
+
+        if is_past_edge {
+            self.retarget(bounds, content, now);
+
+            let Some(mut glide) = self.glide else {
+                return false;
+            };
+
+            let position = glide.position_at(now);
+            glide.x.drawn = position.x;
+            glide.y.drawn = position.y;
+            self.glide = Some(glide);
         }
 
         self.draw(bounds, content);
@@ -3227,8 +3266,9 @@ impl State {
 
                 // The jump shows at once, with what the lane had left to go
                 // still to come
+                let (viewport, length) = (axis.length(bounds), axis.length(content));
                 let rest = lane.rest;
-                lane.rebase(offset, -lane.drawn);
+                lane.rebase(offset.within(viewport, length), -lane.drawn);
 
                 if lane.is_delta {
                     lane.rest = lane.rest.clamp(rest.min(0.0), rest.max(0.0));

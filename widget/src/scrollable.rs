@@ -1473,7 +1473,8 @@ impl Lane {
     }
 }
 
-/// The recent positions of the finger that scrolls.
+/// The recent positions of the finger that scrolls, from its events: the
+/// events of a batch share the cursor of the last one.
 #[derive(Debug, Clone, Default)]
 struct Trail {
     samples: VecDeque<(Instant, Point)>,
@@ -3759,11 +3760,15 @@ impl State {
                         }
                     }
                 }
-                touch::Event::FingerMoved { id, .. } => match other(id) {
+                touch::Event::FingerMoved {
+                    id,
+                    position: at,
+                    time,
+                } => match other(id) {
                     Some(index) if matches!(self.interaction, Interaction::None) => {
                         let (id, position) = self.other_fingers.remove(index);
 
-                        self.trail.start(position, touch.time());
+                        self.trail.start(at, time);
                         self.interaction = Interaction::TouchScrolling {
                             id,
                             position,
@@ -3799,10 +3804,10 @@ impl State {
         // The content must not see the press; the finger may still drag
         if stopped.is_some()
             && mouse_over_scrollbar.is_none()
-            && let Event::Touch(touch::Event::FingerPressed { id, time, .. }) = event
+            && let Event::Touch(touch::Event::FingerPressed { id, position, time }) = event
             && let Some(origin) = cursor_over_scrollable
         {
-            self.trail.start(origin, *time);
+            self.trail.start(*position, *time);
             self.interaction = Interaction::TouchPending {
                 id: *id,
                 origin,
@@ -3898,11 +3903,16 @@ impl State {
         // A press captured by the content (e.g. a button) still scrolls once
         // the finger moves past the slop; the content then forgets the press
         match (event, self.interaction) {
-            (Event::Touch(touch::Event::FingerPressed { id, time, .. }), Interaction::None)
-                if is_event_captured =>
-            {
+            (
+                Event::Touch(touch::Event::FingerPressed {
+                    id,
+                    position: at,
+                    time,
+                }),
+                Interaction::None,
+            ) if is_event_captured => {
                 if let Some(origin) = cursor_over_scrollable {
-                    self.trail.start(origin, *time);
+                    self.trail.start(*at, *time);
                     self.interaction = Interaction::TouchPending {
                         id: *id,
                         origin,
@@ -3913,7 +3923,11 @@ impl State {
                 return update;
             }
             (
-                Event::Touch(touch::Event::FingerMoved { id, time, .. }),
+                Event::Touch(touch::Event::FingerMoved {
+                    id,
+                    position: at,
+                    time,
+                }),
                 Interaction::TouchPending {
                     id: pending,
                     origin,
@@ -3932,7 +3946,7 @@ impl State {
                     return update;
                 };
 
-                self.trail.push(position, *time);
+                self.trail.push(*at, *time);
 
                 // Only movement this scrollable can follow turns into a scroll;
                 // any other is left to an enclosing one
@@ -4054,7 +4068,11 @@ impl State {
                     || mouse_over_scrollbar.is_none() =>
             {
                 match event {
-                    touch::Event::FingerPressed { id, .. } => {
+                    touch::Event::FingerPressed {
+                        id,
+                        position: at,
+                        time,
+                    } => {
                         let Some(position) = cursor_over_scrollable else {
                             return update;
                         };
@@ -4064,7 +4082,7 @@ impl State {
                             return update;
                         }
 
-                        self.trail.start(position, event.time());
+                        self.trail.start(*at, *time);
                         self.interaction = Interaction::TouchScrolling {
                             id: *id,
                             position,
@@ -4072,7 +4090,11 @@ impl State {
                             stopped: None,
                         };
                     }
-                    touch::Event::FingerMoved { id: moved, .. } => {
+                    touch::Event::FingerMoved {
+                        id: moved,
+                        position: at,
+                        time,
+                    } => {
                         let Interaction::TouchScrolling {
                             id,
                             position: scroll_box_touched_at,
@@ -4093,7 +4115,7 @@ impl State {
                             return update;
                         }
 
-                        self.trail.push(cursor_position, event.time());
+                        self.trail.push(*at, *time);
 
                         let delta = Vector::new(
                             scroll_box_touched_at.x - cursor_position.x,

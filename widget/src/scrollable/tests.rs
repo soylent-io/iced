@@ -504,24 +504,31 @@ fn events_handled_at_once_do_not_fling() {
 }
 
 /// A flick like [`Ui::flick`], whose moves and lift the system sampled a
-/// frame apart but delivers at once, `handled` milliseconds after the press.
+/// frame apart but delivers at once, `handled` milliseconds after the press,
+/// with the cursor of the last one, like a shell does.
 /// The lift is sampled `lifted` milliseconds after the last move.
 fn batched_flick(lifted: u64, handled: u64) -> Ui {
     let mut ui = Ui::new(list(20_000));
     let pressed = ui.now;
     let time = |milliseconds| pressed + Duration::from_millis(milliseconds);
+    let finger = touch::Finger(1);
 
     ui.touch(at(pressed, press), START);
     ui.wait(handled);
+
+    let end = START + FLICK * 4.0;
+    ui.cursor = mouse::Cursor::Available(end);
 
     let mut position = START;
 
     for i in 1..=4 {
         position += FLICK;
-        ui.touch(at(time(i * FRAME), moved), position);
+        ui.send(Event::Touch(at(time(i * FRAME), moved)(finger, position)));
     }
 
-    ui.touch(at(time(4 * FRAME + lifted), self::lifted), position);
+    ui.send(Event::Touch(at(time(4 * FRAME + lifted), self::lifted)(
+        finger, end,
+    )));
     ui.cursor = mouse::Cursor::Unavailable;
     ui
 }
@@ -543,7 +550,8 @@ fn batched_moves_fling_at_the_velocity_of_their_times() {
 
 #[test]
 fn batched_moves_with_a_rest_before_the_lift_do_not_fling() {
-    let mut ui = batched_flick(FLING_REST.as_millis() as u64 + 20, 4 * FRAME + 8);
+    let rest = FLING_REST.as_millis() as u64 + 20;
+    let mut ui = batched_flick(rest, 4 * FRAME + rest);
 
     assert!(is_still(&mut ui));
 }
